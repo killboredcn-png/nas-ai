@@ -1,0 +1,11 @@
+openai
+flask
+flask-cors
+python-dotenv
+Pillow
+sqlalchemy
+pymysql
+flask_sqlalchemy
+cryptography
+pyjwt
+requests
