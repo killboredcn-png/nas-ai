@@ -1,13 +1,18 @@
 import { useState, useEffect } from 'react'
-import Login from './Login'
-import ModelManager from './ModelManager'
-import Chat from './Chat'
-import './App.css'
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { ConfigProvider, theme } from 'antd'
+import Login from './pages/login'
+import ModelManager from './pages/modelManager'
+import Chat from './pages/chat'
+import Dashboard from './components/Dashboard'
+import { authAPI } from './api'
+import { useTheme } from './context/ThemeContext'
+import './styles/App.css'
 
-function App() {
+function AppContent() {
   const [user, setUser] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [currentPage, setCurrentPage] = useState('chat')
+  const { theme: themeMode } = useTheme()
 
   useEffect(() => {
     checkAuth()
@@ -15,10 +20,7 @@ function App() {
 
   const checkAuth = async () => {
     try {
-      const response = await fetch('http://localhost:18123/api/auth/check', {
-        credentials: 'include',
-      })
-      const data = await response.json()
+      const data = await authAPI.check()
       if (data.authenticated) {
         setUser(data.user)
       }
@@ -33,27 +35,8 @@ function App() {
     setUser(loggedInUser)
   }
 
-  const handleLogout = async () => {
-    try {
-      await fetch('http://localhost:18123/api/auth/logout', {
-        method: 'POST',
-        credentials: 'include',
-      })
-    } catch (err) {
-      console.error('登出失败:', err)
-    }
+  const handleLogout = () => {
     setUser(null)
-  }
-
-  const renderPage = () => {
-    switch (currentPage) {
-      case 'models':
-        return <ModelManager onNavigate={setCurrentPage} />
-      case 'chat':
-        return <Chat onNavigate={setCurrentPage} />
-      default:
-        return <Chat onNavigate={setCurrentPage} />
-    }
   }
 
   if (loading) {
@@ -64,47 +47,55 @@ function App() {
     )
   }
 
-  if (!user) {
-    return <Login onLogin={handleLogin} />
-  }
-
   return (
     <div className="app-container">
-      <header className="app-header">
-        <div className="header-left">
-          <svg className="header-logo" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-            <path d="M12 2L2 7L12 12L22 7L12 2Z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            <path d="M2 17L12 22L22 17" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-            <path d="M2 12L12 17L22 12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
-          </svg>
-          <h1>NAS AI</h1>
-        </div>
-        <nav className="app-nav">
-          <button 
-            className={`nav-btn ${currentPage === 'chat' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('chat')}
-          >
-            💬 聊天
-          </button>
-          <button 
-            className={`nav-btn ${currentPage === 'models' ? 'active' : ''}`}
-            onClick={() => setCurrentPage('models')}
-          >
-            ⚙️ 模型配置
-          </button>
-        </nav>
-        <div className="header-right">
-          <span className="user-name">欢迎，{user.username}</span>
-          <button className="logout-button" onClick={handleLogout}>
-            登出
-          </button>
-        </div>
-      </header>
-      
-      <main className="app-main">
-        {renderPage()}
-      </main>
+      <Routes>
+        <Route 
+          path="/login" 
+          element={
+            user ? 
+              <Navigate to="/chat" replace /> : 
+              <Login onLogin={handleLogin} />
+          } 
+        />
+        <Route 
+          path="/" 
+          element={
+            user ? 
+              <Dashboard user={user} onLogout={handleLogout} /> : 
+              <Navigate to="/login" replace />
+          }
+        >
+          <Route index element={<Navigate to="/chat" replace />} />
+          <Route path="chat" element={<Chat />} />
+          <Route path="models" element={<ModelManager />} />
+          <Route path="dashboard" element={<div style={{ padding: 24 }}>仪表盘即将推出</div>} />
+        </Route>
+      </Routes>
     </div>
+  )
+}
+
+function App() {
+  const { theme: themeMode } = useTheme()
+
+  const isDark = themeMode === 'dark' ||
+    (themeMode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+
+  return (
+    <BrowserRouter>
+      <ConfigProvider
+        theme={{
+          algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
+          token: {
+            colorPrimary: '#10a37f',
+            borderRadius: 8,
+          },
+        }}
+      >
+        <AppContent />
+      </ConfigProvider>
+    </BrowserRouter>
   )
 }
 
