@@ -1,11 +1,24 @@
+"""
+应用入口模块
+"""
 from app import create_app
-import os
+from api.websocket_chat import init_socketio
+from config import Config
 from utils.logger import info
 
-# 创建Flask应用
+# 创建 Flask 应用
 app = create_app()
 
+# 初始化 SocketIO
+socketio = init_socketio(app)
+
 if __name__ == '__main__':
-    port = int(os.environ.get('PORT', 5001))
-    info(f"应用启动，监听端口: {port}")
-    app.run(debug=False, host='0.0.0.0', port=port)
+    info(f"应用启动，监听端口：{Config.PORT}")
+    # 使用 socketio.run 代替 app.run 以支持 WebSocket
+    socketio.run(
+        app,
+        debug=Config.DEBUG,
+        host=Config.HOST,
+        port=Config.PORT,
+        allow_unsafe_werkzeug=True
+    )

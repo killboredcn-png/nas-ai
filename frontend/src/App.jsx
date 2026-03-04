@@ -4,6 +4,9 @@ import { ConfigProvider, theme } from 'antd'
 import Login from './pages/login'
 import ModelManager from './pages/modelManager'
 import Chat from './pages/chat'
+import PluginManager from './pages/pluginManager'
+import KnowledgeBaseManager from './pages/knowledgeBaseManager'
+import TaskConfig from './pages/taskConfig'
 import Dashboard from './components/Dashboard'
 import { authAPI } from './api'
 import { useTheme } from './context/ThemeContext'
@@ -69,7 +72,9 @@ function AppContent() {
           <Route index element={<Navigate to="/chat" replace />} />
           <Route path="chat" element={<Chat />} />
           <Route path="models" element={<ModelManager />} />
-          <Route path="dashboard" element={<div style={{ padding: 24 }}>仪表盘即将推出</div>} />
+          <Route path="plugins" element={<PluginManager />} />
+          <Route path="knowledge-base" element={<KnowledgeBaseManager />} />
+          <Route path="tasks" element={<TaskConfig />} />
         </Route>
       </Routes>
     </div>

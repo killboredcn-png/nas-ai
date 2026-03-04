@@ -272,10 +272,12 @@ function ModelManager() {
           </Form.Item>
 
           <Form.Item
+            label="添加后立即启用"
             name="is_active"
             valuePropName="checked"
+            style={{ marginBottom: '24px' }}
           >
-            <Input type="checkbox" /> 添加后立即启用
+            <input type="checkbox" style={{ marginLeft: '8px' }} />
           </Form.Item>
 
           <Form.Item className="modal-actions">

@@ -1,53 +1,76 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useNavigate, useLocation, Outlet } from 'react-router-dom'
 import {
   MessageOutlined,
   SettingOutlined,
-  DashboardOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
-  LogoutOutlined
+  LogoutOutlined,
+  EditOutlined,
+  AppstoreOutlined,
+  BulbOutlined,
+  CheckSquareOutlined,
+  DeleteOutlined
 } from '@ant-design/icons'
-import { Button, Dropdown } from 'antd'
+import { Button, Dropdown, message } from 'antd'
 import ThemeToggle from './ThemeToggle'
 import './Dashboard.css'
-import { authAPI } from '../api'
+import { authAPI, chatAPI, modelsAPI } from '../api'
+import logo from '../assets/logo.png'
 
 const MENU_ITEMS = [
-  { 
-    key: 'chat', 
-    icon: <MessageOutlined />, 
+  {
+    key: 'chat',
+    icon: <MessageOutlined />,
     label: '聊天',
     path: '/chat'
   },
-  { 
-    key: 'models', 
-    icon: <SettingOutlined />, 
+  {
+    key: 'models',
+    icon: <SettingOutlined />,
     label: '模型配置',
     path: '/models'
   },
-  { 
-    key: 'dashboard', 
-    icon: <DashboardOutlined />, 
-    label: '仪表盘',
-    path: '/dashboard',
-    disabled: true,
-    tooltip: '即将推出'
+  {
+    key: 'plugins',
+    icon: <AppstoreOutlined />,
+    label: '工具管理',
+    path: '/plugins'
+  },
+  {
+    key: 'knowledge-base',
+    icon: <BulbOutlined />,
+    label: '知识库管理',
+    path: '/knowledge-base'
+  },
+  {
+    key: 'tasks',
+    icon: <CheckSquareOutlined />,
+    label: '任务配置',
+    path: '/tasks'
   },
 ]
 
 function Dashboard({ user, onLogout }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [sessions, setSessions] = useState([])
+  const [activeModel, setActiveModel] = useState(null)
+  const [activeSession, setActiveSession] = useState(null)
+  const [models, setModels] = useState([])
   const location = useLocation()
   const navigate = useNavigate()
 
   const getCurrentPageKey = () => {
     const pathname = location.pathname
-    if (pathname.includes('chat')) return 'chat'
+    if (pathname === '/' || pathname === '/chat' || pathname.includes('/chat')) return 'chat'
     if (pathname.includes('models')) return 'models'
-    if (pathname.includes('dashboard')) return 'dashboard'
+    if (pathname.includes('plugins')) return 'plugins'
+    if (pathname.includes('knowledge-base')) return 'knowledge-base'
+    if (pathname.includes('tasks')) return 'tasks'
     return 'chat'
   }
+
+  const isChatPage = getCurrentPageKey() === 'chat'
 
   const handleMenuClick = (item) => {
     if (!item.disabled) {
@@ -65,15 +88,137 @@ function Dashboard({ user, onLogout }) {
     }
   }
 
+  const fetchModels = async () => {
+    try {
+      const data = await modelsAPI.getAll()
+      setModels(data.models || [])
+      const active = data.models?.find(m => m.is_active)
+      if (active) {
+        setActiveModel(active)
+      } else {
+        // 如果没有激活的模型，使用第一个可用的模型
+        setActiveModel(data.models?.[0] || null)
+      }
+    } catch (err) {
+      console.error('获取模型列表失败:', err)
+    }
+  }
+
+  const fetchSessions = async () => {
+    try {
+      console.log('Fetching sessions...')
+      const data = await chatAPI.getSessions()
+      console.log('Sessions data:', data)
+      setSessions(data.sessions || [])
+    } catch (err) {
+      console.error('获取会话列表失败:', err)
+    }
+  }
+
+  useEffect(() => {
+    fetchModels()
+    fetchSessions()
+
+    // Listen for refresh sessions event from Chat
+    const handleRefreshSessions = () => {
+      fetchSessions()
+    }
+
+    window.addEventListener('refreshSessions', handleRefreshSessions)
+
+    return () => {
+      window.removeEventListener('refreshSessions', handleRefreshSessions)
+    }
+  }, [])
+
+  const handleSelectSession = async (sessionId) => {
+    try {
+      console.log('Selecting session:', sessionId)
+      const data = await chatAPI.getSessionMessages(sessionId)
+      const session = data.session
+      const messages = data.messages || []
+      
+      setActiveSession(session)
+      setActiveModel(models.find(m => m.id === session.model_id))
+      
+      // 通知聊天页面加载会话
+      window.dispatchEvent(new CustomEvent('switchChatModel', {
+        detail: { 
+          model: models.find(m => m.id === session.model_id),
+          session: session,
+          messages: messages
+        }
+      }))
+      message.success(`已加载会话：${session.title || '会话 ' + session.id}`)
+    } catch (err) {
+      console.error('加载会话失败:', err)
+      message.error('加载失败，请重试')
+    }
+  }
+
+  const handleNewChat = async () => {
+    if (!activeModel) {
+      message.warning('请先选择一个模型')
+      return
+    }
+    try {
+      // 创建新会话
+      const data = await chatAPI.createSession(activeModel.id)
+      const session = data.session
+
+      setActiveSession(session)
+
+      // 通知聊天页面开始新会话
+      window.dispatchEvent(new CustomEvent('newChat', {
+        detail: { session: session }
+      }))
+      message.success('新会话已创建')
+      fetchSessions()
+    } catch (err) {
+      console.error('创建会话失败:', err)
+      message.error('创建失败，请重试')
+    }
+  }
+
+  const handleDeleteSession = async (sessionId, e) => {
+    e.stopPropagation()
+    try {
+      await chatAPI.deleteSession(sessionId)
+      message.success('会话已删除')
+      fetchSessions()
+      // 如果删除的是当前会话，清空 activeSession
+      if (activeSession?.id === sessionId) {
+        setActiveSession(null)
+        window.dispatchEvent(new CustomEvent('newChat', {
+          detail: { session: null }
+        }))
+      }
+    } catch (err) {
+      console.error('删除会话失败:', err)
+      message.error('删除失败，请重试')
+    }
+  }
+
+  const formatTime = (dateString) => {
+    if (!dateString) return ''
+    const date = new Date(dateString)
+    const now = new Date()
+    const diff = now - date
+    
+    if (diff < 24 * 60 * 60 * 1000) {
+      return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+    } else if (diff < 7 * 24 * 60 * 60 * 1000) {
+      return date.toLocaleDateString('zh-CN', { weekday: 'short' })
+    } else {
+      return date.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
+    }
+  }
+
   return (
     <div className="dashboard-layout">
       {/* Sidebar */}
       <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : 'expanded'}`}>
         <div className="sidebar-header">
-          <div className="logo">
-            <span className="logo-icon">🤖</span>
-            {!sidebarCollapsed && <span className="logo-text">NAS AI</span>}
-          </div>
           <Button
             type="text"
             className="collapse-btn"
@@ -101,23 +246,62 @@ function Dashboard({ user, onLogout }) {
           ))}
         </nav>
 
-        <div className="sidebar-footer">
-          <div className="user-info">
-            <div className="user-avatar">
-              {user?.username?.charAt(0).toUpperCase() || 'U'}
+        {/* Chat History Section */}
+        {!sidebarCollapsed && (
+          <div className="chat-history-section">
+            <div className="chat-history-header">
+              <span>历史会话</span>
+              <Button
+                type="text"
+                icon={<EditOutlined />}
+                size="small"
+                onClick={handleNewChat}
+                title="新会话"
+              />
             </div>
-            {!sidebarCollapsed && (
-              <div className="user-details">
-                <div className="user-name">{user?.username || 'User'}</div>
-              </div>
-            )}
+            <div className="chat-history-list">
+              {sessions.length === 0 ? (
+                <div className="empty-history">
+                  <MessageOutlined />
+                  <span>暂无会话</span>
+                </div>
+              ) : (
+                sessions.map((session) => (
+                  <div
+                    key={session.id}
+                    className={`history-item ${activeSession?.id === session.id ? 'active' : ''}`}
+                    onClick={() => handleSelectSession(session.id)}
+                  >
+                    <div className="history-content">
+                      <div className="history-name">
+                        {session.title || `会话 ${session.id}`}
+                      </div>
+                    </div>
+                    <Button
+                      type="text"
+                      className="delete-session-btn"
+                      icon={<DeleteOutlined />}
+                      onClick={(e) => handleDeleteSession(session.id, e)}
+                    />
+                  </div>
+                ))
+              )}
+            </div>
           </div>
-          
-          <div className="footer-actions">
-            <div className="theme-toggle-wrapper">
-              <ThemeToggle />
+        )}
+      </aside>
+
+      {/* Main Content */}
+      <main className="main-content">
+        {/* Header Bar */}
+        <header className="header-bar">
+          <div className="header-left">
+            <div className="header-logo">
+              <img src={logo} alt="NAS AI Logo" className="header-logo-img" />
+              <span className="header-logo-text">NAS AI</span>
             </div>
-            
+          </div>
+          <div className="header-right">
             <Dropdown
               menu={{
                 items: [
@@ -129,22 +313,19 @@ function Dashboard({ user, onLogout }) {
                   },
                 ],
               }}
-              trigger={['click']}
+              trigger={['hover']}
             >
-              <Button
-                type="text"
-                className="user-menu-btn"
-                icon={<LogoutOutlined />}
-              >
-                {!sidebarCollapsed && '退出登录'}
-              </Button>
+              <div className="user-info">
+                <div className="user-avatar">
+                  {user?.username?.charAt(0).toUpperCase() || 'U'}
+                </div>
+                <span className="user-name">{user?.username || 'User'}</span>
+              </div>
             </Dropdown>
+            <ThemeToggle />
           </div>
-        </div>
-      </aside>
+        </header>
 
-      {/* Main Content */}
-      <main className="main-content">
         <div className="content-wrapper">
           <Outlet />
         </div>

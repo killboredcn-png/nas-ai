@@ -70,9 +70,7 @@ dist-ssr/
 ._*
 
 # === VS Code ===
-.vscode/*
-!.vscode/extensions.json
-!.vscode/settings.json
+.vscode/
 
 # === General ===
 # Cache files
@@ -85,7 +83,10 @@ temp/
 *.tmp
 
 # Instance folder (Flask)
-instance/
+backend/instance/
+
+# Backend Logs
+backend/logs/
 
 # Logs
 logs/

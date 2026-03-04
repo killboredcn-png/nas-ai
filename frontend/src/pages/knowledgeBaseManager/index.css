@@ -1,0 +1,88 @@
+.knowledge-manager-container {
+  padding: 24px;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+.knowledge-manager-container .page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24px;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.knowledge-manager-container .page-header h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.knowledge-manager-container .info-card {
+  margin-top: 24px;
+  padding: 20px;
+  background: var(--color-bg-2);
+  border-radius: 8px;
+}
+
+.knowledge-manager-container .info-card h3 {
+  margin: 0 0 12px 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.knowledge-manager-container .info-card ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+.knowledge-manager-container .info-card li {
+  margin-bottom: 8px;
+  line-height: 1.6;
+}
+
+.knowledge-manager-container .info-card li strong {
+  color: var(--color-primary);
+}
+
+/* Modal styles */
+.knowledge-manager-container .ant-modal-body {
+  max-height: 70vh;
+  overflow-y: auto;
+}
+
+/* Table styles */
+.knowledge-manager-container .ant-table {
+  font-size: 14px;
+}
+
+.knowledge-manager-container .ant-tag {
+  margin-bottom: 4px;
+}
+
+/* Search input */
+.knowledge-manager-container .ant-input-affix-wrapper {
+  border-radius: 6px 0 0 6px;
+}
+
+/* Responsive design */
+@media (max-width: 768px) {
+  .knowledge-manager-container {
+    padding: 16px;
+  }
+
+  .knowledge-manager-container .page-header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .knowledge-manager-container .page-header h1 {
+    font-size: 20px;
+  }
+
+  .knowledge-manager-container .page-header .ant-space {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
