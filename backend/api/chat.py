@@ -10,6 +10,7 @@ from app.models.ai_model import AIModel, ChatMessage, ChatSession
 from app.models.base import db
 from utils.decorators import login_required
 from utils.logger import logger
+from services.chat_service import chat_simple, chat_advanced
 
 import requests
 
@@ -164,13 +165,56 @@ def get_model_chat_history(model_id: int):
 @chat_bp.route('/chat/<int:model_id>', methods=['POST'])
 @login_required
 def send_message(model_id: int):
-    """发送消息并与 AI 模型对话"""
+    """发送消息并与 AI 模型对话（使用高级聊天模式）"""
     data = request.get_json()
 
     if not data:
         return jsonify({'error': '请求数据不能为空'}), 400
 
     session_id: Optional[int] = data.get('session_id')
+    user_message = data.get('message', '').strip()
+    chat_mode = data.get('chat_mode', 'chat')  # 'chat' or 'task'
+
+    model = AIModel.query.get(model_id)
+    if not model:
+        return jsonify({'error': '模型不存在'}), 404
+
+    if not user_message:
+        return jsonify({'error': '消息内容不能为空'}), 400
+
+    # 使用高级聊天服务
+    result = chat_advanced(
+        model_id=model_id,
+        message=user_message,
+        chat_mode=chat_mode,
+        session_id=session_id,
+        enable_tools=True,
+        enable_memory=True
+    )
+
+    if result['success']:
+        return jsonify({
+            'session_id': result['session_id'],
+            'user_message': user_message,
+            'ai_response': result['response'],
+            'message_id': result.get('message_id'),
+            'ai_message_id': result.get('ai_message_id'),
+            'tool_calls': result.get('tool_calls')
+        }), 200
+    else:
+        logger.error(f"聊天失败：{result.get('error')}")
+        return jsonify({'error': result.get('error', '未知错误')}), 500
+
+
+@chat_bp.route('/chat/simple/<int:model_id>', methods=['POST'])
+@login_required
+def send_simple_message(model_id: int):
+    """发送简单消息（不带记忆和工具）"""
+    data = request.get_json()
+
+    if not data:
+        return jsonify({'error': '请求数据不能为空'}), 400
+
     user_message = data.get('message', '').strip()
 
     model = AIModel.query.get(model_id)
@@ -180,100 +224,19 @@ def send_message(model_id: int):
     if not user_message:
         return jsonify({'error': '消息内容不能为空'}), 400
 
-    # 创建或获取会话
-    if not session_id:
-        chat_session = ChatSession(model_id=model_id)
-        db.session.add(chat_session)
-        db.session.commit()
-        session_id = chat_session.id
-        logger.info(f"创建新会话：{session_id}")
-        _summarize_session_title(model, chat_session, user_message)
-    else:
-        chat_session = ChatSession.query.get(session_id)
-        if not chat_session or chat_session.model_id != model_id:
-            return jsonify({'error': '会话不存在或不属于该模型'}), 404
-
-        if not chat_session.title:
-            _summarize_session_title(model, chat_session, user_message)
-
-    # 保存用户消息
-    user_msg = ChatMessage(
-        session_id=session_id,
+    # 使用简单聊天服务
+    result = chat_simple(
         model_id=model_id,
-        role='user',
-        content=user_message
+        message=user_message
     )
-    db.session.add(user_msg)
-    db.session.commit()
 
-    # 获取聊天历史（最近 20 条）
-    recent_messages = ChatMessage.query.filter_by(
-        session_id=session_id
-    ).order_by(ChatMessage.created_at.desc()).limit(20).all()
-    recent_messages.reverse()
-
-    messages = [{'role': msg.role, 'content': msg.content} for msg in recent_messages]
-
-    # 调用 AI 模型 API
-    api_base = model.api_base or 'https://api.openai.com/v1'
-    headers = {
-        'Content-Type': 'application/json',
-        'Authorization': f'Bearer {model.api_key}'
-    }
-
-    payload = {
-        'model': model.name,
-        'messages': messages,
-        'max_tokens': 2048
-    }
-
-    try:
-        # 记录 AI 请求
-        logger.info(f"AI 请求 - 模型：{model.name}, 会话：{session_id}")
-
-        response = requests.post(
-            f'{api_base}/chat/completions',
-            headers=headers,
-            json=payload,
-            timeout=60
-        )
-
-        if response.status_code == 200:
-            result = response.json()
-            assistant_message = result['choices'][0]['message']['content']
-
-            # 保存 AI 回复
-            ai_msg = ChatMessage(
-                session_id=session_id,
-                model_id=model_id,
-                role='assistant',
-                content=assistant_message
-            )
-            db.session.add(ai_msg)
-
-            # 更新会话
-            chat_session.updated_at = datetime.now(timezone.utc)
-            if not chat_session.title:
-                chat_session.title = user_message[:50]
-
-            db.session.commit()
-
-            return jsonify({
-                'session_id': session_id,
-                'user_message': user_message,
-                'ai_response': assistant_message
-            }), 200
-        else:
-            error_msg = response.json().get('error', {}).get('message', '未知错误')
-            logger.error(f"AI 响应失败 - 会话：{session_id}, 错误：{error_msg}")
-            return jsonify({'error': f'AI 响应失败：{error_msg}'}), 500
-            
-    except requests.exceptions.Timeout:
-        logger.error(f"AI 请求超时 - 会话：{session_id}")
-        return jsonify({'error': '请求超时，请重试'}), 408
-    except requests.exceptions.RequestException as e:
-        logger.error(f"AI 请求失败 - 会话：{session_id}, 错误：{str(e)}")
-        return jsonify({'error': f'请求失败：{str(e)}'}), 500
+    if result['success']:
+        return jsonify({
+            'response': result['response']
+        }), 200
+    else:
+        logger.error(f"简单聊天失败：{result.get('error')}")
+        return jsonify({'error': result.get('error', '未知错误')}), 500
 
 
 @chat_bp.route('/chat/session/<int:session_id>', methods=['DELETE'])

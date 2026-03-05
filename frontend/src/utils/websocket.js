@@ -178,15 +178,16 @@ class WebSocketService {
   /**
    * 发送工具执行结果
    */
-  sendToolResult(callId, toolName, result, sessionId) {
+  sendToolResult(callId, toolName, result, sessionId, success = true) {
     if (!this.socket?.connected) {
       throw new Error('WebSocket 未连接')
     }
-    console.log('[WebSocket] 发送工具结果:', { call_id: callId, tool_name: toolName })
+    console.log('[WebSocket] 发送工具结果:', { call_id: callId, tool_name: toolName, success })
     this.socket.emit('tool:result', {
       call_id: callId,
       tool_name: toolName,
       result,
+      success,
       session_id: sessionId
     })
   }

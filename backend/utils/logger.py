@@ -8,7 +8,7 @@ os.makedirs(log_dir, exist_ok=True)
 
 # 创建logger实例
 logger = logging.getLogger('nas_ai')
-logger.setLevel(logging.INFO)
+logger.setLevel(logging.DEBUG)
 
 # 创建formatter
 formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -16,7 +16,7 @@ formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(messag
 # 创建文件handler（每天一个日志文件）
 log_filename = os.path.join(log_dir, f'nas_ai_{datetime.now().strftime("%Y-%m-%d")}.log')
 file_handler = logging.FileHandler(log_filename, encoding='utf-8')
-file_handler.setLevel(logging.INFO)
+file_handler.setLevel(logging.DEBUG)
 file_handler.setFormatter(formatter)
 
 # 创建console handler

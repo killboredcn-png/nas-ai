@@ -156,3 +156,28 @@ export const chatAPI = {
   deleteSession: (sessionId) =>
     request(`${API_BASE}/chat/session/${sessionId}`, { method: 'DELETE' }),
 }
+
+/**
+ * 工具相关 API
+ */
+export const toolsAPI = {
+  /**
+   * 获取当前时间
+   */
+  getCurrentTime: (format) =>
+    request(`${API_BASE}/tools/get_current_time`, {
+      method: 'POST',
+      body: JSON.stringify({ format }),
+    }),
+
+  /**
+   * 列举目录
+   * @param {string} path - 目录路径
+   * @param {boolean} includeHidden - 是否包含隐藏文件
+   */
+  listDirectory: (path, includeHidden = false) =>
+    request(`${API_BASE}/tools/list_directory`, {
+      method: 'POST',
+      body: JSON.stringify({ path, include_hidden: includeHidden }),
+    }),
+}

@@ -13,7 +13,8 @@ import {
 import logo from '../../assets/logo.png'
 import './Chat.css'
 import MarkdownRenderer from '../../components/MarkdownRenderer'
-import { modelsAPI, chatAPI } from '../../api'
+import ToolCallDisplay from '../../components/ToolCallDisplay'
+import { modelsAPI, chatAPI, toolsAPI } from '../../api'
 import { wsService } from '../../utils/websocket'
 import ConnectionStatus from '../../components/ConnectionStatus'
 
@@ -25,14 +26,18 @@ function Chat() {
   const [sending, setSending] = useState(false)
   const [isComposing, setIsComposing] = useState(false)
   const [wsConnected, setWsConnected] = useState(false)
-  
+
   // 流式响应状态
   const [isStreaming, setIsStreaming] = useState(false)
   
+  // 工具调用状态
+  const [pendingToolCalls, setPendingToolCalls] = useState({})
+
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
   const streamingMessageRef = useRef(null)
   const streamStartTimeRef = useRef(null)
+  const toolCallsRef = useRef({})  // 存储工具调用信息
 
   // 初始化 WebSocket 连接
   useEffect(() => {
@@ -119,9 +124,105 @@ function Chat() {
       window.dispatchEvent(new CustomEvent('refreshSessions', { detail: { skipFetch: true } }))
     }
 
-    const handleWsToolCall = (data) => {
+    const handleWsToolCall = async (data) => {
       console.log('[WebSocket] 工具调用:', data)
-      // 工具功能已移除
+      
+      const { call_id, tool_name, arguments: args, session_id } = data
+      
+      // 添加工具调用到待处理列表
+      const toolCall = {
+        call_id,
+        tool_name,
+        arguments: args,
+        session_id,
+        status: 'calling',
+        result: null,
+        error: null
+      }
+      
+      toolCallsRef.current[call_id] = toolCall
+      setPendingToolCalls(prev => ({ ...prev, [call_id]: toolCall }))
+      
+      // 添加工具调用消息到聊天列表
+      const toolCallMsg = {
+        id: `tool-${call_id}`,
+        role: 'tool_call',
+        call_id,
+        tool_name,
+        arguments: args,
+        status: 'calling',
+        created_at: new Date().toISOString()
+      }
+      setMessages(prev => [...prev, toolCallMsg])
+      
+      try {
+        // 执行工具
+        let result
+        switch (tool_name) {
+          case 'get_current_time': {
+            const res = await toolsAPI.getCurrentTime(args.format)
+            result = res
+            break
+          }
+          
+          case 'list_directory': {
+            const res = await toolsAPI.listDirectory(args.path, args.include_hidden)
+            result = res
+            break
+          }
+          
+          default:
+            throw new Error(`未知工具：${tool_name}`)
+        }
+        
+        // 工具执行成功
+        console.log('[WebSocket] 工具执行成功:', tool_name, result)
+        
+        const updatedToolCall = {
+          ...toolCall,
+          status: 'completed',
+          result
+        }
+        toolCallsRef.current[call_id] = updatedToolCall
+        setPendingToolCalls(prev => ({
+          ...prev,
+          [call_id]: updatedToolCall
+        }))
+        
+        // 更新消息列表中的工具调用状态
+        setMessages(prev => prev.map(msg => 
+          msg.call_id === call_id 
+            ? { ...msg, status: 'completed', result }
+            : msg
+        ))
+        
+        // 发送工具结果给后端
+        wsService.sendToolResult(call_id, tool_name, result, session_id, true)
+        
+      } catch (err) {
+        console.error('[WebSocket] 工具执行失败:', tool_name, err)
+        
+        const updatedToolCall = {
+          ...toolCall,
+          status: 'failed',
+          error: err.message
+        }
+        toolCallsRef.current[call_id] = updatedToolCall
+        setPendingToolCalls(prev => ({
+          ...prev,
+          [call_id]: updatedToolCall
+        }))
+        
+        // 更新消息列表中的工具调用状态
+        setMessages(prev => prev.map(msg => 
+          msg.call_id === call_id 
+            ? { ...msg, status: 'failed', error: err.message }
+            : msg
+        ))
+        
+        // 发送失败结果给后端
+        wsService.sendToolResult(call_id, tool_name, { error: err.message }, session_id, false)
+      }
     }
 
     const handleWsError = (data) => {
@@ -355,16 +456,26 @@ function Chat() {
                 <div className="message-avatar">
                   {msg.role === 'user' ? (
                     <UserOutlined />
+                  ) : msg.role === 'tool_call' ? (
+                    <ToolOutlined />
                   ) : (
                     <RobotOutlined />
                   )}
                 </div>
                 <div className="message-content">
                   <div className="message-role">
-                    {msg.role === 'user' ? '你' : activeModel.name}
+                    {msg.role === 'user' ? '你' : msg.role === 'tool_call' ? '工具调用' : activeModel.name}
                   </div>
                   <div className="message-text">
-                    {msg.role === 'user' ? (
+                    {msg.role === 'tool_call' ? (
+                      <ToolCallDisplay
+                        toolName={msg.tool_name}
+                        arguments={msg.arguments}
+                        status={msg.status}
+                        result={msg.result}
+                        error={msg.error}
+                      />
+                    ) : msg.role === 'user' ? (
                       msg.content
                     ) : msg.isStreaming ? (
                       <>

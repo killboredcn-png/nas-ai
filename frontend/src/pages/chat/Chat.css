@@ -183,6 +183,10 @@
   background: #5436da;
 }
 
+.message.tool_call .message-avatar {
+  background: #1890ff;
+}
+
 .message-content {
   flex: 1;
   min-width: 0;
