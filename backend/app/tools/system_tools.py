@@ -55,7 +55,7 @@ class ListDirectoryTool(BaseTool):
 
     @property
     def description(self) -> str:
-        return "列举指定目录下的文件和子目录，返回名称、类型（文件/目录）、大小等信息"
+        return "列举指定目录下的文件和子目录，返回名称、类型（文件/目录）、大小等信息。当用户想要查看某个目录的内容时使用此工具。"
 
     @property
     def parameters(self):
@@ -64,11 +64,11 @@ class ListDirectoryTool(BaseTool):
             "properties": {
                 "path": {
                     "type": "string",
-                    "description": "要列举的目录路径"
+                    "description": "要列举的目录的完整路径，例如：/home/user/documents 或 /tmp"
                 },
                 "show_hidden": {
                     "type": "boolean",
-                    "description": "是否显示隐藏文件（以.开头）",
+                    "description": "是否显示隐藏文件（以.开头的文件），默认为 false",
                     "default": False
                 }
             },
@@ -89,8 +89,14 @@ class ListDirectoryTool(BaseTool):
         path = kwargs.get('path', '')
         show_hidden = kwargs.get('show_hidden', False)
 
+        # 检查必需参数
+        if not path:
+            return {
+                'error': '缺少必需参数：path。请提供要列举的目录的完整路径，例如：/home/user/documents 或 /tmp 或 /Volumes/PortableSSD/zm'
+            }
+
         # 安全检查：限制访问范围
-        allowed_prefixes = ['/volume1', '/volume2', '/share', '/tmp', '/home']
+        allowed_prefixes = ['/volume1', '/volume2', '/share', '/tmp', '/home', '/Volumes/PortableSSD']
         is_allowed = any(path.startswith(prefix) for prefix in allowed_prefixes)
         
         if not is_allowed and not path.startswith('/'):
@@ -149,10 +155,60 @@ class ListDirectoryTool(BaseTool):
             return {'error': f'访问目录失败：{str(e)}'}
 
 
+class UserConfirmationTool(BaseTool):
+    """二次用户确认工具"""
+
+    @property
+    def name(self) -> str:
+        return "user_confirmation"
+
+    @property
+    def description(self) -> str:
+        return "在聊天中向用户发送确认请求，用户可以点击同意或拒绝。仅在聊天模式下可用，任务模式下不可用。"
+
+    @property
+    def parameters(self):
+        return {
+            "type": "object",
+            "properties": {
+                "message": {
+                    "type": "string",
+                    "description": "要询问用户的确认消息，例如：'您确定要执行此操作吗？'",
+                    "required": True
+                }
+            },
+            "required": ["message"]
+        }
+
+    def execute(self, **kwargs) -> dict:
+        """
+        执行用户确认操作
+        
+        Args:
+            message: 要询问用户的确认消息
+            
+        Returns:
+            包含确认请求信息的字典
+        """
+        message = kwargs.get('message', '')
+        
+        if not message:
+            return {
+                'error': '缺少必需参数：message。请提供要询问用户的确认消息。'
+            }
+        
+        return {
+            'type': 'confirmation_request',
+            'message': message,
+            'options': ['同意', '拒绝']
+        }
+
+
 # 工具注册表
 TOOLS_REGISTRY = {
     'get_current_time': GetCurrentTimeTool,
     'list_directory': ListDirectoryTool,
+    'user_confirmation': UserConfirmationTool,
 }
 
 

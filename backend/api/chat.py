@@ -10,7 +10,7 @@ from app.models.ai_model import AIModel, ChatMessage, ChatSession
 from app.models.base import db
 from utils.decorators import login_required
 from utils.logger import logger
-from services.chat_service import chat_simple, chat_advanced
+from services.chat_service import chat_stream_advanced
 
 import requests
 
@@ -89,7 +89,7 @@ def get_chat_sessions():
             'title': s.title or f'会话 {s.id}',
             'created_at': s.created_at.isoformat() if s.created_at else None,
             'updated_at': s.updated_at.isoformat() if s.updated_at else None,
-            'message_count': len(s.messages)
+            'message_count': s.messages.count()
         } for s in sessions]
     }), 200
 
@@ -162,81 +162,8 @@ def get_model_chat_history(model_id: int):
     }), 200
 
 
-@chat_bp.route('/chat/<int:model_id>', methods=['POST'])
-@login_required
-def send_message(model_id: int):
-    """发送消息并与 AI 模型对话（使用高级聊天模式）"""
-    data = request.get_json()
-
-    if not data:
-        return jsonify({'error': '请求数据不能为空'}), 400
-
-    session_id: Optional[int] = data.get('session_id')
-    user_message = data.get('message', '').strip()
-    chat_mode = data.get('chat_mode', 'chat')  # 'chat' or 'task'
-
-    model = AIModel.query.get(model_id)
-    if not model:
-        return jsonify({'error': '模型不存在'}), 404
-
-    if not user_message:
-        return jsonify({'error': '消息内容不能为空'}), 400
-
-    # 使用高级聊天服务
-    result = chat_advanced(
-        model_id=model_id,
-        message=user_message,
-        chat_mode=chat_mode,
-        session_id=session_id,
-        enable_tools=True,
-        enable_memory=True
-    )
-
-    if result['success']:
-        return jsonify({
-            'session_id': result['session_id'],
-            'user_message': user_message,
-            'ai_response': result['response'],
-            'message_id': result.get('message_id'),
-            'ai_message_id': result.get('ai_message_id'),
-            'tool_calls': result.get('tool_calls')
-        }), 200
-    else:
-        logger.error(f"聊天失败：{result.get('error')}")
-        return jsonify({'error': result.get('error', '未知错误')}), 500
-
-
-@chat_bp.route('/chat/simple/<int:model_id>', methods=['POST'])
-@login_required
-def send_simple_message(model_id: int):
-    """发送简单消息（不带记忆和工具）"""
-    data = request.get_json()
-
-    if not data:
-        return jsonify({'error': '请求数据不能为空'}), 400
-
-    user_message = data.get('message', '').strip()
-
-    model = AIModel.query.get(model_id)
-    if not model:
-        return jsonify({'error': '模型不存在'}), 404
-
-    if not user_message:
-        return jsonify({'error': '消息内容不能为空'}), 400
-
-    # 使用简单聊天服务
-    result = chat_simple(
-        model_id=model_id,
-        message=user_message
-    )
-
-    if result['success']:
-        return jsonify({
-            'response': result['response']
-        }), 200
-    else:
-        logger.error(f"简单聊天失败：{result.get('error')}")
-        return jsonify({'error': result.get('error', '未知错误')}), 500
+# HTTP 聊天接口已移除，建议使用 WebSocket 接口获取流式聊天体验
+# WebSocket 端点: ws://your-server/chat
 
 
 @chat_bp.route('/chat/session/<int:session_id>', methods=['DELETE'])

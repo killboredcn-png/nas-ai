@@ -1,4 +1,5 @@
 import { CheckCircleOutlined, CloseCircleOutlined, LoadingOutlined, ToolOutlined } from '@ant-design/icons'
+import { Button } from 'antd'
 import './ToolCallDisplay.css'
 
 /**
@@ -9,12 +10,16 @@ import './ToolCallDisplay.css'
  * @param {string} props.status - 状态：'calling' | 'completed' | 'failed'
  * @param {any} props.result - 工具执行结果
  * @param {string} props.error - 错误信息
+ * @param {function} props.onConfirm - 用户确认回调函数
+ * @param {function} props.onReject - 用户拒绝回调函数
+ * @param {string} props.callId - 工具调用ID
  */
-function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result, error }) {
+function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result, error, onConfirm, onReject, callId }) {
   const getToolDisplayName = (name) => {
     const toolNames = {
       'get_current_time': '获取当前时间',
       'list_directory': '列举目录',
+      'user_confirmation': '二次用户确认',
     }
     return toolNames[name] || name
   }
@@ -40,7 +45,7 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
   }
 
   const formatArguments = (args) => {
-    if (!args || Object.keys(args).length === 0) {
+    if (!args || typeof args !== 'object' || Object.keys(args).length === 0) {
       return '无参数'
     }
     return Object.entries(args).map(([key, value]) => (
@@ -49,6 +54,34 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
         <span className="tool-arg-value">{typeof value === 'object' ? JSON.stringify(value) : String(value)}</span>
       </div>
     ))
+  }
+
+  // 处理二次用户确认工具的特殊显示
+  const renderConfirmation = () => {
+    if (toolName === 'user_confirmation' && status === 'calling') {
+      return (
+        <div className="tool-call-confirmation">
+          <div className="tool-call-confirmation-message">
+            {args.message || '您确定要执行此操作吗？'}
+          </div>
+          <div className="tool-call-confirmation-buttons">
+            <Button 
+              type="primary" 
+              onClick={() => onConfirm && onConfirm(callId)}
+              style={{ marginRight: 8 }}
+            >
+              同意
+            </Button>
+            <Button 
+              onClick={() => onReject && onReject(callId)}
+            >
+              拒绝
+            </Button>
+          </div>
+        </div>
+      )
+    }
+    return null
   }
 
   return (
@@ -63,11 +96,14 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
       </div>
 
       <div className="tool-call-body">
-        {status === 'calling' && (
+        {status === 'calling' && toolName !== 'user_confirmation' && (
           <div className="tool-call-status-text">
             正在执行工具...
           </div>
         )}
+
+        {/* 渲染二次确认界面 */}
+        {renderConfirmation()}
 
         <div className="tool-call-section">
           <div className="tool-call-section-title">参数</div>

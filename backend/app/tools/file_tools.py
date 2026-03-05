@@ -32,6 +32,10 @@ def list_directory(path: str, include_hidden: bool = False) -> dict:
     Returns:
         包含文件和文件夹列表的字典
     """
+    # 检查必需参数
+    if not path:
+        return {'error': '缺少必需参数：path。请提供要列举的目录的完整路径'}
+    
     if not os.path.exists(path):
         return {'error': f'路径不存在：{path}'}
     

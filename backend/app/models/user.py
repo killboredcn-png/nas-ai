@@ -14,6 +14,7 @@ class User(db.Model):
     id: int = db.Column(db.Integer, primary_key=True)
     username: str = db.Column(db.String(64), unique=True, nullable=False, index=True)
     password_hash: str = db.Column(db.String(256), nullable=False)
+    avatar_url: str = db.Column(db.String(512), nullable=True)  # 用户头像 URL
     is_admin: bool = db.Column(db.Boolean, default=True)
 
     def set_password(self, password: str) -> None:

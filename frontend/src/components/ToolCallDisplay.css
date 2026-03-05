@@ -219,3 +219,32 @@
 [data-theme='dark'] .tool-call-error {
   background: rgba(255, 77, 79, 0.15);
 }
+
+/* User Confirmation Styles */
+.tool-call-confirmation {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  padding: 16px;
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+.tool-call-confirmation-message {
+  font-size: 14px;
+  color: var(--text-primary);
+  margin-bottom: 16px;
+  line-height: 1.5;
+}
+
+.tool-call-confirmation-buttons {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* Dark mode adjustments for confirmation */
+[data-theme='dark'] .tool-call-confirmation {
+  background: rgba(0, 0, 0, 0.2);
+  border-color: rgba(255, 255, 255, 0.15);
+}
