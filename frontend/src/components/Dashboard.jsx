@@ -32,16 +32,17 @@ const MENU_ITEMS = [
     path: '/models'
   },
   {
-    key: 'plugins',
-    icon: <AppstoreOutlined />,
-    label: '工具管理',
-    path: '/plugins'
-  },
-  {
     key: 'knowledge-base',
     icon: <BulbOutlined />,
     label: '知识库管理',
     path: '/knowledge-base'
+  },
+  {
+    key: 'plugins',
+    icon: <AppstoreOutlined />,
+    label: '工具管理',
+    path: '/plugins',
+    disabled: true
   },
   {
     key: 'tasks',

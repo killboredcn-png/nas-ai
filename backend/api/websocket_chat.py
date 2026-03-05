@@ -7,7 +7,7 @@ from flask import session, request
 from flask_socketio import SocketIO, emit
 from app.models.ai_model import AIModel, ChatMessage, ChatSession
 from app.models.base import db
-from app.tools.base import ToolRegistry
+from app.tools import get_all_tools, get_tool
 from utils.logger import logger
 from config import Config
 

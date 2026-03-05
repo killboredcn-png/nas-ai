@@ -10,103 +10,10 @@ from app.models.ai_model import AIModel, ChatMessage, ChatSession
 from app.models.base import db
 from utils.decorators import login_required
 from utils.logger import logger
-from app.managers.tool_manager import ToolManager, KnowledgeManager
 
 import requests
 
 chat_bp = Blueprint('chat', __name__)
-
-
-def _build_tool_descriptions(frequent_tools: List, infrequent_tools: List[Dict]) -> str:
-    """
-    构建工具描述文本用于 AI 上下文
-    
-    Args:
-        frequent_tools: 常用工具列表
-        infrequent_tools: 不常用工具列表
-        
-    Returns:
-        工具描述文本
-    """
-    tool_desc = []
-    
-    # 常用工具
-    for tool in frequent_tools:
-        desc = f"- {tool.name}: {tool.description or '无描述'}"
-        tool_desc.append(desc)
-    
-    # 不常用工具（从向量数据库检索）
-    for tool in infrequent_tools:
-        desc = f"- {tool.get('name', 'unknown')}: {tool.get('description', '无描述')}"
-        tool_desc.append(desc)
-    
-    return "\n".join(tool_desc) if tool_desc else "无可用工具"
-
-
-def _build_knowledge_context(knowledge_list: List[Dict]) -> str:
-    """
-    构建知识上下文文本
-    
-    Args:
-        knowledge_list: 知识列表
-        
-    Returns:
-        知识上下文文本
-    """
-    if not knowledge_list:
-        return "无相关知识"
-    
-    knowledge_text = []
-    for knowledge in knowledge_list:
-        text = f"## {knowledge.get('title', '无标题')}\n{knowledge.get('content', '无内容')}"
-        knowledge_text.append(text)
-    
-    return "\n\n".join(knowledge_text)
-
-
-def _get_relevant_context(user_message: str) -> tuple:
-    """
-    获取相关的工具和知识
-    
-    Args:
-        user_message: 用户消息
-        
-    Returns:
-        (tool_context, knowledge_context, used_tools, used_knowledge)
-    """
-    # 获取常用工具和相关的不常用工具
-    frequent_tools, infrequent_tools = ToolManager.get_all_tools_for_context(
-        query=user_message,
-        limit=5
-    )
-    
-    # 获取相关知识
-    relevant_knowledge = KnowledgeManager.get_relevant_knowledge(
-        query=user_message,
-        limit=3
-    )
-    
-    # 构建工具上下文
-    tool_context = _build_tool_descriptions(frequent_tools, infrequent_tools)
-    
-    # 构建知识上下文
-    knowledge_context = _build_knowledge_context(relevant_knowledge)
-    
-    # 记录使用的工具和知识
-    used_tools = [
-        {'name': tool.name, 'is_frequent': True} 
-        for tool in frequent_tools
-    ] + [
-        {'name': tool.get('name', 'unknown'), 'is_frequent': False, 'source': 'vector_db'} 
-        for tool in infrequent_tools
-    ]
-    
-    used_knowledge = [
-        {'title': k.get('title', 'unknown'), 'category': k.get('category', '')} 
-        for k in relevant_knowledge
-    ]
-    
-    return tool_context, knowledge_context, used_tools, used_knowledge
 
 
 def _summarize_session_title(model: AIModel, chat_session: ChatSession, user_message: str) -> None:
@@ -299,9 +206,6 @@ def send_message(model_id: int):
     db.session.add(user_msg)
     db.session.commit()
 
-    # 获取相关的工具和知识
-    tool_context, knowledge_context, used_tools, used_knowledge = _get_relevant_context(user_message)
-
     # 获取聊天历史（最近 20 条）
     recent_messages = ChatMessage.query.filter_by(
         session_id=session_id
@@ -309,21 +213,6 @@ def send_message(model_id: int):
     recent_messages.reverse()
 
     messages = [{'role': msg.role, 'content': msg.content} for msg in recent_messages]
-
-    # 构建系统消息，包含工具和知识上下文
-    system_content = f"""You are a helpful AI assistant.
-
-## Available Tools:
-{tool_context}
-
-## Relevant Knowledge:
-{knowledge_context}
-
-Use the tools and knowledge above to help answer the user's questions.
-"""
-
-    # 在消息列表开头插入系统消息
-    messages.insert(0, {'role': 'system', 'content': system_content})
 
     # 调用 AI 模型 API
     api_base = model.api_base or 'https://api.openai.com/v1'
@@ -339,10 +228,8 @@ Use the tools and knowledge above to help answer the user's questions.
     }
 
     try:
-        # 记录 AI 请求，包含使用的工具和知识
+        # 记录 AI 请求
         logger.info(f"AI 请求 - 模型：{model.name}, 会话：{session_id}")
-        logger.info(f"使用的工具：{[t['name'] for t in used_tools]}")
-        logger.info(f"使用的知识：{[k['title'] for k in used_knowledge]}")
 
         response = requests.post(
             f'{api_base}/chat/completions',
@@ -374,9 +261,7 @@ Use the tools and knowledge above to help answer the user's questions.
             return jsonify({
                 'session_id': session_id,
                 'user_message': user_message,
-                'ai_response': assistant_message,
-                'used_tools': used_tools,
-                'used_knowledge': used_knowledge
+                'ai_response': assistant_message
             }), 200
         else:
             error_msg = response.json().get('error', {}).get('message', '未知错误')

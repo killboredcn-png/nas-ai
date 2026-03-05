@@ -13,7 +13,7 @@ import {
 import logo from '../../assets/logo.png'
 import './Chat.css'
 import MarkdownRenderer from '../../components/MarkdownRenderer'
-import { modelsAPI, chatAPI, toolsAPI } from '../../api'
+import { modelsAPI, chatAPI } from '../../api'
 import { wsService } from '../../utils/websocket'
 import ConnectionStatus from '../../components/ConnectionStatus'
 
@@ -121,7 +121,7 @@ function Chat() {
 
     const handleWsToolCall = (data) => {
       console.log('[WebSocket] 工具调用:', data)
-      handleToolCall(data)
+      // 工具功能已移除
     }
 
     const handleWsError = (data) => {
@@ -281,23 +281,6 @@ function Chat() {
       message.error(err.message || '发送失败，请检查网络')
     } finally {
       setSending(false)
-    }
-  }
-
-  const handleToolCall = async (data) => {
-    const { call_id, tool_name, arguments: args, session_id } = data
-    
-    try {
-      // 执行工具
-      const result = await toolsAPI.execute(tool_name, args)
-      
-      // 发送工具执行结果回服务器
-      wsService.sendToolResult(call_id, tool_name, result.result, session_id)
-      
-      message.success(`工具 ${tool_name} 执行完成`)
-    } catch (err) {
-      console.error('工具执行失败:', err)
-      message.error(`工具执行失败：${err.message}`)
     }
   }
 

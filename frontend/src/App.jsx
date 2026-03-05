@@ -4,7 +4,6 @@ import { ConfigProvider, theme } from 'antd'
 import Login from './pages/login'
 import ModelManager from './pages/modelManager'
 import Chat from './pages/chat'
-import PluginManager from './pages/pluginManager'
 import KnowledgeBaseManager from './pages/knowledgeBaseManager'
 import TaskConfig from './pages/taskConfig'
 import Dashboard from './components/Dashboard'
@@ -61,18 +60,17 @@ function AppContent() {
               <Login onLogin={handleLogin} />
           } 
         />
-        <Route 
-          path="/" 
+        <Route
+          path="/"
           element={
-            user ? 
-              <Dashboard user={user} onLogout={handleLogout} /> : 
+            user ?
+              <Dashboard user={user} onLogout={handleLogout} /> :
               <Navigate to="/login" replace />
           }
         >
           <Route index element={<Navigate to="/chat" replace />} />
           <Route path="chat" element={<Chat />} />
           <Route path="models" element={<ModelManager />} />
-          <Route path="plugins" element={<PluginManager />} />
           <Route path="knowledge-base" element={<KnowledgeBaseManager />} />
           <Route path="tasks" element={<TaskConfig />} />
         </Route>

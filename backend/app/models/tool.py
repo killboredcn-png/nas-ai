@@ -1,0 +1,107 @@
+"""
+工具数据模型
+用于存储可用工具的信息
+"""
+from datetime import datetime, timezone
+from app.models.base import db
+
+
+class Tool(db.Model):
+    """
+    工具模型
+    用于存储系统中可用的工具信息
+    """
+    __tablename__ = 'tool'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(100), unique=True, nullable=False, comment='工具名称')
+    description = db.Column(db.Text, nullable=True, comment='工具描述')
+    category = db.Column(db.String(50), nullable=True, comment='工具分类')
+    parameters = db.Column(db.JSON, nullable=True, comment='工具参数定义')
+    is_active = db.Column(db.Boolean, default=True, comment='是否启用')
+    created_at = db.Column(
+        db.DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        comment='创建时间'
+    )
+    updated_at = db.Column(
+        db.DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+        comment='更新时间'
+    )
+
+    def to_dict(self):
+        """转换为字典"""
+        return {
+            'id': self.id,
+            'name': self.name,
+            'description': self.description,
+            'category': self.category,
+            'parameters': self.parameters,
+            'is_active': self.is_active,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+        }
+
+    @classmethod
+    def init_system_tools(cls):
+        """初始化系统工具"""
+        system_tools = [
+            {
+                'name': 'get_current_time',
+                'description': '获取当前北京时间，返回格式化的日期和时间字符串',
+                'category': 'system',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'format': {
+                            'type': 'string',
+                            'description': '时间格式，默认：%Y-%m-%d %H:%M:%S',
+                            'default': '%Y-%m-%d %H:%M:%S'
+                        }
+                    },
+                    'required': []
+                }
+            },
+            {
+                'name': 'list_directory',
+                'description': '列举指定目录下的文件和子目录，返回名称、类型（文件/目录）、大小等信息',
+                'category': 'system',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'path': {
+                            'type': 'string',
+                            'description': '要列举的目录路径'
+                        },
+                        'show_hidden': {
+                            'type': 'boolean',
+                            'description': '是否显示隐藏文件（以.开头）',
+                            'default': False
+                        }
+                    },
+                    'required': ['path']
+                }
+            },
+        ]
+
+        # 检查表是否存在
+        try:
+            cls.query.first()
+        except Exception:
+            # 表不存在，直接返回
+            return
+
+        for tool_data in system_tools:
+            existing = cls.query.filter_by(name=tool_data['name']).first()
+            if not existing:
+                tool = cls(**tool_data)
+                db.session.add(tool)
+            else:
+                # 更新现有工具信息
+                existing.description = tool_data['description']
+                existing.category = tool_data['category']
+                existing.parameters = tool_data['parameters']
+
+        db.session.commit()
