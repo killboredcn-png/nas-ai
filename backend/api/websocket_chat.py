@@ -303,6 +303,7 @@ def _handle_tool_result(data: Dict[str, Any]):
                     'role': 'system',
                     'content': f"# AI 灵魂记忆\n\n{soul_memory}"
                 })
+                logger.debug(f"WebSocket: 已加载灵魂记忆，长度：{len(soul_memory)}")
             
             messages.append({
                 'role': 'system',
@@ -356,6 +357,32 @@ def _handle_tool_result(data: Dict[str, Any]):
                 'stream': True,
                 'stream_options': {'include_usage': True}
             }
+            
+            # 添加工具列表，让 AI 知道可以继续调用工具
+            from app.tools import get_all_tools
+            tools_dict = get_all_tools()
+            logger.info(f"WebSocket: get_all_tools 返回 {len(tools_dict) if tools_dict else 0} 个工具")
+            tools_schema = []
+            for tool_name, tool_info in tools_dict.items():
+                tool = {
+                    "type": "function",
+                    "function": {
+                        "name": tool_info.get('name', ''),
+                        "description": tool_info.get('description', ''),
+                        "parameters": tool_info.get('parameters', {
+                            "type": "object",
+                            "properties": {},
+                            "required": []
+                        })
+                    }
+                }
+                tools_schema.append(tool)
+            
+            logger.info(f"WebSocket: 构建了 {len(tools_schema)} 个工具的 schema")
+            if tools_schema:
+                payload['tools'] = tools_schema
+                payload['tool_choice'] = 'auto'
+                logger.info(f"WebSocket: 已加载 {len(tools_schema)} 个工具到 payload")
 
             logger.info(f"发送工具结果给 AI - 会话：{session_id}")
 
