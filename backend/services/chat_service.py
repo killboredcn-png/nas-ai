@@ -236,6 +236,183 @@ def _save_tool_call_result(
     )
 
 
+def chat_simple(
+    model_id: int,
+    message: str
+) -> Dict[str, Any]:
+    """
+    简单聊天函数（非流式，不带记忆和工具）
+    
+    Args:
+        model_id: 模型 ID
+        message: 用户消息内容
+        
+    Returns:
+        包含聊天结果的字典
+    """
+    try:
+        model = AIModel.query.get(model_id)
+        if not model:
+            return {
+                'success': False,
+                'error': '模型不存在'
+            }
+        
+        # 构建简单消息列表
+        messages = [
+            {
+                'role': 'system',
+                'content': 'You are a helpful assistant.'
+            },
+            {
+                'role': 'user',
+                'content': message
+            }
+        ]
+        
+        # 调用 AI 模型
+        api_base = model.api_base
+        headers = {
+            'Content-Type': 'application/json',
+            'Authorization': f'Bearer {model.api_key}'
+        }
+        
+        payload = {
+            'model': model.name,
+            'messages': messages,
+            'max_tokens': 2048,
+            'temperature': 0.7,
+            'stream': False
+        }
+        
+        logger.info(f"简单聊天请求 - 模型：{model.name}")
+        
+        response = requests.post(
+            f'{api_base}/chat/completions',
+            headers=headers,
+            json=payload,
+            timeout=60
+        )
+        
+        if response.status_code == 200:
+            result = response.json()
+            ai_response = result['choices'][0]['message']['content']
+            
+            return {
+                'success': True,
+                'response': ai_response
+            }
+        else:
+            try:
+                error_data = response.json()
+                error_msg = error_data.get('error', {}).get('message', '未知错误')
+            except Exception:
+                error_msg = f'HTTP {response.status_code}'
+            
+            return {
+                'success': False,
+                'error': error_msg
+            }
+            
+    except requests.exceptions.Timeout:
+        return {
+            'success': False,
+            'error': '请求超时，请重试'
+        }
+    except requests.exceptions.RequestException as e:
+        return {
+            'success': False,
+            'error': f'请求失败：{str(e)}'
+        }
+    except Exception as e:
+        logger.error(f"简单聊天发生异常 - 错误：{str(e)}", exc_info=True)
+        return {
+            'success': False,
+            'error': f'处理失败：{str(e)}'
+        }
+
+
+def chat_advanced(
+    model_id: int,
+    message: str,
+    chat_mode: str = 'chat',
+    session_id: Optional[int] = None,
+    max_tokens: int = 4096,
+    temperature: float = 0.7,
+    enable_tools: bool = True,
+    enable_memory: bool = True,
+    max_history_messages: int = 20
+) -> Dict[str, Any]:
+    """
+    高级聊天函数（非流式，带记忆、工具和上下文）
+    
+    Args:
+        model_id: 模型 ID
+        message: 用户消息内容
+        chat_mode: 聊天模式 ('chat' - 与人聊天，'task' - 任务模式)
+        session_id: 会话 ID（可选，不提供则创建新会话）
+        max_tokens: 最大生成 token 数
+        temperature: 温度参数
+        enable_tools: 是否启用工具调用
+        enable_memory: 是否启用灵魂记忆
+        max_history_messages: 历史消息数量限制
+        
+    Returns:
+        包含聊天结果的字典
+    """
+    try:
+        # 使用流式高级聊天函数，然后收集所有结果
+        full_response = ""
+        tool_calls = []
+        result_session_id = session_id
+        message_id = None
+        ai_message_id = None
+        
+        for chunk in chat_stream_advanced(
+            model_id=model_id,
+            message=message,
+            chat_mode=chat_mode,
+            session_id=session_id,
+            max_tokens=max_tokens,
+            temperature=temperature,
+            enable_tools=enable_tools,
+            enable_memory=enable_memory,
+            max_history_messages=max_history_messages
+        ):
+            chunk_type = chunk.get('type')
+            
+            if chunk_type == 'start':
+                result_session_id = chunk.get('session_id')
+                message_id = chunk.get('message_id')
+            elif chunk_type == 'chunk':
+                full_response += chunk.get('content', '')
+            elif chunk_type == 'tool_call':
+                tool_calls.append(chunk)
+            elif chunk_type == 'complete':
+                ai_message_id = chunk.get('message_id')
+            elif chunk_type == 'error':
+                return {
+                    'success': False,
+                    'error': chunk.get('error', '未知错误')
+                }
+        
+        return {
+            'success': True,
+            'session_id': result_session_id,
+            'response': full_response,
+            'message_id': message_id,
+            'ai_message_id': ai_message_id,
+            'tool_calls': tool_calls
+        }
+        
+    except Exception as e:
+        logger.error(f"高级聊天发生异常 - 错误：{str(e)}", exc_info=True)
+        return {
+            'success': False,
+            'error': f'处理失败：{str(e)}'
+        }
+
+
 def chat_stream_advanced(
     model_id: int,
     message: str,
@@ -245,8 +422,7 @@ def chat_stream_advanced(
     temperature: float = 0.7,
     enable_tools: bool = True,
     enable_memory: bool = True,
-    max_history_messages: int = 20,
-    wait_for_tool_result: bool = True
+    max_history_messages: int = 20
 ) -> Generator[Dict[str, Any], None, None]:
     """
     高级聊天函数（流式响应版本）
@@ -261,7 +437,6 @@ def chat_stream_advanced(
         enable_tools: 是否启用工具调用
         enable_memory: 是否启用灵魂记忆
         max_history_messages: 历史消息数量限制
-        wait_for_tool_result: 是否等待工具结果（True 时会在工具调用后等待前端返回结果）
         
     Yields:
         流式响应数据块：
@@ -289,7 +464,7 @@ def chat_stream_advanced(
             db.session.add(chat_session)
             db.session.commit()
             session_id = chat_session.id
-            logger.info(f"创建新会话：{session_id}")
+            logger.info(f"创建新会话 - 会话 ID：{session_id}")
         else:
             chat_session = ChatSession.query.get(session_id)
             if not chat_session:
@@ -397,7 +572,7 @@ def chat_stream_advanced(
         
         if response.status_code == 200:
             full_response = ""
-            tool_calls_dict = {}  # 使用字典来存储和拼接流式工具调用，key为工具调用索引
+            tool_calls = []
             chunk_count = 0
             
             for line in response.iter_lines():
@@ -424,39 +599,8 @@ def chat_stream_advanced(
                         
                         delta = choices[0].get('delta', {})
                         
-                        # 处理工具调用：在流式响应中，工具调用会被分成多个chunk返回，需要正确拼接
                         if 'tool_calls' in delta and delta['tool_calls']:
-                            for tool_call_delta in delta['tool_calls']:
-                                if not tool_call_delta or not isinstance(tool_call_delta, dict):
-                                    continue
-                                    
-                                # 获取工具调用的索引和内容
-                                index = tool_call_delta.get('index', 0)
-                                call_id = tool_call_delta.get('id')
-                                function_delta = tool_call_delta.get('function', {})
-                                
-                                # 初始化或更新工具调用
-                                if index not in tool_calls_dict:
-                                    tool_calls_dict[index] = {
-                                        'id': call_id,
-                                        'function': {
-                                            'name': '',
-                                            'arguments': ''
-                                        }
-                                    }
-                                
-                                # 更新工具调用的id
-                                if call_id:
-                                    tool_calls_dict[index]['id'] = call_id
-                                
-                                # 更新工具调用的function信息
-                                if function_delta:
-                                    # 更新工具名称
-                                    if 'name' in function_delta:
-                                        tool_calls_dict[index]['function']['name'] = function_delta['name']
-                                    # 更新工具参数（流式参数是增量返回的，需要拼接）
-                                    if 'arguments' in function_delta:
-                                        tool_calls_dict[index]['function']['arguments'] += function_delta['arguments']
+                            tool_calls.extend(delta['tool_calls'])
                         
                         content = delta.get('content', '')
                         if content:
@@ -474,21 +618,6 @@ def chat_stream_advanced(
                         continue
                     except Exception:
                         continue
-            
-            # 将拼接完成的工具调用转换为列表，并过滤掉无效的工具调用
-            tool_calls = []
-            for index in sorted(tool_calls_dict.keys()):
-                tool_call = tool_calls_dict[index]
-                call_id = tool_call.get('id')
-                function_info = tool_call.get('function', {})
-                tool_name = function_info.get('name', '')
-                
-                # 只添加有效的工具调用
-                if call_id and tool_name:
-                    tool_calls.append(tool_call)
-                    logger.debug(f"最终有效的工具调用：id={call_id}, name={tool_name}, arguments={function_info.get('arguments', '')}")
-                else:
-                    logger.warning(f"过滤掉无效的工具调用：{tool_call}")
             
             # 保存完整响应
             ai_msg = None
@@ -518,34 +647,17 @@ def chat_stream_advanced(
                         
                         logger.info(f"执行工具 - 工具：{tool_name}, 参数：{tool_args}")
                         
-                        # 检查user_confirmation工具只能在chat模式下使用
-                        if tool_name == 'user_confirmation' and chat_mode != 'chat':
-                            logger.warning(f"user_confirmation工具只能在聊天模式下使用，当前模式：{chat_mode}")
-                            
-                            # 发送工具调用事件
-                            yield {
-                                'type': 'tool_call',
-                                'call_id': call_id,
-                                'tool_name': tool_name,
-                                'arguments': tool_args,
-                                'session_id': session_id
-                            }
-                            
-                            # 返回错误结果
-                            success = False
-                            tool_result = {'error': 'user_confirmation工具只能在聊天模式下使用，任务模式下不可用。'}
-                        else:
-                            # 发送工具调用事件
-                            yield {
-                                'type': 'tool_call',
-                                'call_id': call_id,
-                                'tool_name': tool_name,
-                                'arguments': tool_args,
-                                'session_id': session_id
-                            }
-                            
-                            # 执行工具
-                            success, tool_result = _execute_tool(tool_name, tool_args)
+                        # 发送工具调用事件
+                        yield {
+                            'type': 'tool_call',
+                            'call_id': call_id,
+                            'tool_name': tool_name,
+                            'arguments': tool_args,
+                            'session_id': session_id
+                        }
+                        
+                        # 执行工具
+                        success, tool_result = _execute_tool(tool_name, tool_args)
                         
                         # 发送工具执行结果事件
                         yield {

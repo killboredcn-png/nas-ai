@@ -84,22 +84,6 @@ class Tool(db.Model):
                     'required': ['path']
                 }
             },
-            {
-                'name': 'user_confirmation',
-                'description': '在聊天中向用户发送确认请求，用户可以点击同意或拒绝。仅在聊天模式下可用，任务模式下不可用。',
-                'category': 'system',
-                'parameters': {
-                    'type': 'object',
-                    'properties': {
-                        'message': {
-                            'type': 'string',
-                            'description': '要询问用户的确认消息，例如：\'您确定要执行此操作吗？\'',
-                            'required': True
-                        }
-                    },
-                    'required': ['message']
-                }
-            },
         ]
 
         # 检查表是否存在

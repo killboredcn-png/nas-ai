@@ -49,8 +49,8 @@ install_deps() {
 # 检查进程是否在运行
 is_running() {
     if [ -f "$PID_FILE" ]; then
-        PID=$(cat "$PID_FILE")
-        if ps -p "$PID" > /dev/null 2>&1; then
+        PID=$(cat "$PID_FILE" 2>/dev/null || true)
+        if [ -n "$PID" ] && ps -p "$PID" > /dev/null 2>&1; then
             return 0
         fi
     fi
@@ -66,16 +66,17 @@ is_running() {
 # 获取进程 ID
 get_pid() {
     if [ -f "$PID_FILE" ]; then
-        PID=$(cat "$PID_FILE")
-        if ps -p "$PID" > /dev/null 2>&1; then
+        PID=$(cat "$PID_FILE" 2>/dev/null || true)
+        if [ -n "$PID" ] && ps -p "$PID" > /dev/null 2>&1; then
             echo "$PID"
-            return
+            return 0
         fi
     fi
     # 通过端口查找
     if command -v lsof > /dev/null 2>&1; then
         lsof -ti:$PORT 2>/dev/null | head -1
     fi
+    return 0
 }
 
 # 启动服务
@@ -101,7 +102,7 @@ start() {
         info "日志文件：$LOG_FILE"
     else
         error "启动失败，请查看日志：$LOG_FILE"
-        return 1
+        return 0
     fi
 }
 
@@ -132,7 +133,7 @@ stop() {
 
     # 清理端口
     if command -v lsof > /dev/null 2>&1; then
-        PORT_PID=$(lsof -ti:$PORT 2>/dev/null)
+        PORT_PID=$(lsof -ti:$PORT 2>/dev/null || true)
         if [ -n "$PORT_PID" ]; then
             kill -9 "$PORT_PID" 2>/dev/null || true
         fi
@@ -140,6 +141,7 @@ stop() {
 
     rm -f "$PID_FILE"
     success "NAS AI 后端服务已停止"
+    return 0
 }
 
 # 重启服务
