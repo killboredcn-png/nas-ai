@@ -9,7 +9,6 @@ from api.auth import auth_bp
 from api.models import models_bp
 from api.chat import chat_bp
 from api.knowledge import knowledge_bp
-from api.tools import tools_bp
 
 from config import Config
 from app.models.base import db
@@ -77,10 +76,9 @@ def create_app() -> Flask:
 
     # 注册蓝图
     app.register_blueprint(test.test_bp)
-    app.register_blueprint(auth_bp, url_prefix='/api/auth')
+    app.register_blueprint(auth_bp)
     app.register_blueprint(models_bp, url_prefix='/api')
     app.register_blueprint(chat_bp, url_prefix='/api')
     app.register_blueprint(knowledge_bp, url_prefix='/api')
-    app.register_blueprint(tools_bp, url_prefix='/api')
 
     return app

@@ -25,6 +25,13 @@ function MarkdownRenderer({ content }) {
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
+          table({ children }) {
+            return (
+              <div className="table-wrapper">
+                <table>{children}</table>
+              </div>
+            )
+          },
           code({ node, inline, className, children, ...props }) {
             const match = /language-(\w+)/.exec(className || '')
             const codeIndex = `${node?.position?.start.line || 0}-${node?.position?.start.column || 0}`

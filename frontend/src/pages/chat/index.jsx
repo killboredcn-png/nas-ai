@@ -22,6 +22,7 @@ function Chat() {
   const [activeModel, setActiveModel] = useState(null)
   const [activeSession, setActiveSession] = useState(null)
   const [messages, setMessages] = useState([])
+  const messagesRef = useRef([])  // 保存最新的消息列表引用
   const [inputMessage, setInputMessage] = useState('')
   const [sending, setSending] = useState(false)
   const [isComposing, setIsComposing] = useState(false)
@@ -38,6 +39,11 @@ function Chat() {
   const streamingMessageRef = useRef(null)
   const streamStartTimeRef = useRef(null)
   const toolCallsRef = useRef({})  // 存储工具调用信息
+
+  // 同步更新 messagesRef
+  useEffect(() => {
+    messagesRef.current = messages
+  }, [messages])
 
   // 初始化 WebSocket 连接
   useEffect(() => {
@@ -60,8 +66,13 @@ function Chat() {
       setIsStreaming(true)
       streamStartTimeRef.current = Date.now()
 
-      // 暂不创建流式消息，等待工具调用完成后再创建
-      // 这样可以确保工具调用消息在AI回复消息之前显示
+      // 如果是二次响应（工具调用后的继续响应），不创建新消息
+      if (data.is_continuation) {
+        console.log('[WebSocket] 二次响应，复用当前流式消息')
+        return
+      }
+
+      // 创建流式消息
       streamingMessageRef.current = {
         id: Date.now(),
         role: 'assistant',
@@ -69,27 +80,44 @@ function Chat() {
         created_at: new Date().toISOString(),
         isStreaming: true
       }
-      // 不立即添加到消息列表，等待工具调用完成后再添加
+      // 暂不添加到消息列表，等待收到 content 后再添加
+      console.log('[WebSocket] 创建流式消息（暂不添加）')
     }
 
     const handleWsResponseChunk = (data) => {
-      // 累积流式内容并更新消息
-      if (streamingMessageRef.current) {
-        streamingMessageRef.current.content += data.content
-        
-        // 触发重新渲染
-        setMessages(prev => {
-          const newMessages = [...prev]
-          const idx = newMessages.findIndex(m => m.id === streamingMessageRef.current?.id)
-          if (idx !== -1) {
-            newMessages[idx] = { ...streamingMessageRef.current }
-          } else {
-            // 如果消息还没有添加到列表中，添加它
-            newMessages.push(streamingMessageRef.current)
-          }
-          return newMessages
-        })
+      // 确保有流式消息
+      if (!streamingMessageRef.current) {
+        // 创建新的流式消息（可能是调用后的 content）
+        streamingMessageRef.current = {
+          id: Date.now(),
+          role: 'assistant',
+          content: '',
+          created_at: new Date().toISOString(),
+          isStreaming: true
+        }
+        // 立即添加到消息列表
+        setMessages(prev => [...prev, streamingMessageRef.current])
+        console.log('[WebSocket] 创建新的流式消息（可能是工具调用后的 content）')
+      } else {
+        // 第一次响应的第一个 chunk，添加到消息列表
+        if (streamingMessageRef.current.content === '') {
+          setMessages(prev => [...prev, streamingMessageRef.current])
+          console.log('[WebSocket] 第一次响应，添加流式消息到列表')
+        }
       }
+      
+      // 累积流式内容并更新消息
+      streamingMessageRef.current.content += data.content
+      
+      // 触发重新渲染
+      setMessages(prev => {
+        const newMessages = [...prev]
+        const idx = newMessages.findIndex(m => m.id === streamingMessageRef.current?.id)
+        if (idx !== -1) {
+          newMessages[idx] = { ...streamingMessageRef.current }
+        }
+        return newMessages
+      })
     }
 
     const handleWsResponseComplete = (data) => {
@@ -111,7 +139,7 @@ function Chat() {
             console.log('[WebSocket] 找到流式消息 ID:', msg.id, '更新为 isStreaming=false')
             return {
               ...msg,
-              content: data.content,
+              content: data.content || msg.content,
               isStreaming: false,
               message_id: data.message_id
             }
@@ -124,7 +152,7 @@ function Chat() {
         if (idx === -1 && streamingMessageRef.current) {
           newMessages.push({
             ...streamingMessageRef.current,
-            content: data.content,
+            content: data.content || streamingMessageRef.current.content,
             isStreaming: false,
             message_id: data.message_id
           })
@@ -134,7 +162,8 @@ function Chat() {
         return newMessages
       })
 
-      streamingMessageRef.current = null
+      // 不清空 streamingMessageRef，以便 handleWsResponseChunk 检查
+      // streamingMessageRef.current = null
 
       // 刷新 Dashboard 的会话列表
       window.dispatchEvent(new CustomEvent('refreshSessions', { detail: { skipFetch: true } }))
@@ -145,13 +174,13 @@ function Chat() {
       
       const { call_id, tool_name, arguments: args, session_id } = data
       
-      // 检查工具名称是否为unknown，如果是则跳过
+      // 检查工具名称是否为 unknown，如果是则跳过
       if (tool_name === 'unknown') {
         console.log('[WebSocket] 跳过未知工具调用:', tool_name)
         return
       }
       
-      // 确保call_id存在，如果不存在则生成一个临时ID
+      // 确保 call_id 存在，如果不存在则生成一个临时 ID
       const effectiveCallId = call_id || `temp-${Date.now()}`
       
       // 添加工具调用到待处理列表
@@ -167,8 +196,32 @@ function Chat() {
       
       toolCallsRef.current[effectiveCallId] = toolCall
       
-      // 检查是否已经存在相同call_id的工具调用消息
-      const existingToolCallIndex = messages.findIndex(msg => msg.call_id === effectiveCallId)
+      // 关键：结束当前的流式消息（调用前的 content）
+      if (streamingMessageRef.current && streamingMessageRef.current.content) {
+        console.log('[WebSocket] 检测到工具调用，结束当前流式消息（调用前的 content）')
+        
+        // 1. 立即更新 streamingMessageRef 的状态
+        const preToolMessage = {
+          ...streamingMessageRef.current,
+          isStreaming: false
+        }
+        streamingMessageRef.current = null  // 清空引用，让 handleWsResponseChunk 创建新的
+        
+        // 2. 更新消息列表
+        setMessages(prev => {
+          const newMessages = [...prev]
+          const streamingIndex = newMessages.findIndex(m => m.id === preToolMessage.id)
+          if (streamingIndex !== -1) {
+            newMessages[streamingIndex] = preToolMessage
+          }
+          return newMessages
+        })
+        
+        console.log('[WebSocket] 已清空 streamingMessageRef，等待创建新的流式消息')
+      }
+      
+      // 使用最新的 messagesRef 检查是否已经存在相同 call_id 的工具调用消息
+      const existingToolCallIndex = messagesRef.current.findIndex(msg => msg.call_id === effectiveCallId)
       if (existingToolCallIndex === -1) {
         // 添加工具调用消息到聊天列表
         const toolCallMsg = {
@@ -180,45 +233,86 @@ function Chat() {
           status: 'calling',
           created_at: new Date().toISOString()
         }
-        setMessages(prev => [...prev, toolCallMsg])
+        setMessages(prev => {
+          // 添加到流式消息之后（或末尾）
+          const newMessages = [...prev]
+          const streamingIndex = newMessages.findIndex(m => m.isStreaming)
+          if (streamingIndex !== -1) {
+            // 插入到流式消息之后
+            newMessages.splice(streamingIndex + 1, 0, toolCallMsg)
+            console.log('[WebSocket] 工具调用消息已添加到流式消息之后:', effectiveCallId)
+          } else {
+            // 否则添加到末尾
+            newMessages.push(toolCallMsg)
+            console.log('[WebSocket] 工具调用消息已添加到末尾:', effectiveCallId)
+          }
+          return newMessages
+        })
       } else {
         console.log('[WebSocket] 工具调用已存在，跳过重复添加:', effectiveCallId)
       }
       
-      // 工具将由后端自动执行，等待后端返回结果
-      console.log('[WebSocket] 等待后端自动执行工具:', tool_name)
+      // 对于 user_confirm 和 ask_user 工具，需要等待用户交互
+      if (tool_name === 'user_confirm') {
+        console.log('[WebSocket] user_confirm 工具，等待用户确认')
+        // 不立即发送结果，等待用户点击按钮
+      } else if (tool_name === 'ask_user') {
+        console.log('[WebSocket] ask_user 工具，等待用户回答')
+        // 不立即发送结果，等待用户输入或选择
+      } else {
+        // 其他工具将由后端自动执行，等待后端返回结果
+        console.log('[WebSocket] 等待后端自动执行工具:', tool_name)
+      }
     }
 
     const handleWsToolExecuted = (data) => {
       console.log('[WebSocket] 工具执行结果:', data)
+      console.log('[WebSocket] 当前工具调用列表:', toolCallsRef.current)
+      console.log('[WebSocket] 当前消息列表:', messagesRef.current)
       
       const { call_id, tool_name, result, success, session_id } = data
       
-      // 查找对应的工具调用消息
-      const toolCallMsgIndex = messages.findIndex(msg => msg.call_id === call_id)
-      if (toolCallMsgIndex !== -1) {
-        // 更新工具调用状态和结果
-        setMessages(prev => {
-          const newMessages = [...prev]
+      console.log('[WebSocket] 查找 call_id:', call_id)
+      
+      // 更新工具调用状态
+      if (toolCallsRef.current[call_id]) {
+        console.log('[WebSocket] 找到工具调用引用，更新状态')
+        toolCallsRef.current[call_id] = {
+          ...toolCallsRef.current[call_id],
+          status: success ? 'completed' : 'failed',
+          result: success ? result : null,
+          error: success ? null : result.error || '执行失败'
+        }
+      } else {
+        console.warn('[WebSocket] 未找到工具调用引用:', call_id)
+      }
+      
+      // 查找并更新工具调用消息
+      setMessages(prev => {
+        console.log('[WebSocket] setMessages 回调 - 当前消息数量:', prev.length)
+        const newMessages = [...prev]
+        const toolCallMsgIndex = newMessages.findIndex(msg => {
+          console.log('[WebSocket] 检查消息:', msg.id, 'role:', msg.role, 'call_id:', msg.call_id)
+          return msg.call_id === call_id
+        })
+        
+        console.log('[WebSocket] 找到的消息索引:', toolCallMsgIndex)
+        
+        if (toolCallMsgIndex !== -1) {
+          // 更新工具调用状态和结果
           newMessages[toolCallMsgIndex] = {
             ...newMessages[toolCallMsgIndex],
             status: success ? 'completed' : 'failed',
             result: success ? result : null,
             error: success ? null : result.error || '执行失败'
           }
-          return newMessages
-        })
-        
-        // 更新待处理列表中的工具调用
-        if (toolCallsRef.current[call_id]) {
-          toolCallsRef.current[call_id] = {
-            ...toolCallsRef.current[call_id],
-            status: success ? 'completed' : 'failed',
-            result: success ? result : null,
-            error: success ? null : result.error || '执行失败'
-          }
+          console.log('[WebSocket] 工具调用消息已更新:', call_id, '状态:', success ? 'completed' : 'failed')
+        } else {
+          console.warn('[WebSocket] 未找到工具调用消息:', call_id)
+          console.warn('[WebSocket] 所有消息的 call_id:', newMessages.map(m => ({id: m.id, call_id: m.call_id, role: m.role})))
         }
-      }
+        return newMessages
+      })
     }
 
     const handleWsError = (data) => {
@@ -397,6 +491,100 @@ function Chat() {
     }
   }
 
+  const handleUserConfirm = (callId, approved) => {
+    console.log('[Chat] 用户确认结果:', { callId, approved })
+    
+    const toolCall = toolCallsRef.current[callId]
+    if (!toolCall) {
+      console.error('[Chat] 未找到工具调用:', callId)
+      return
+    }
+    
+    const result = {
+      approved,
+      response: approved ? '同意' : '拒绝'
+    }
+    
+    // 更新工具调用状态
+    toolCallsRef.current[callId] = {
+      ...toolCall,
+      status: approved ? 'completed' : 'failed',
+      result,
+      error: approved ? null : '用户拒绝'
+    }
+    
+    // 更新消息列表中的工具调用状态
+    setMessages(prev => {
+      const newMessages = [...prev]
+      const toolCallMsgIndex = newMessages.findIndex(msg => msg.call_id === callId)
+      if (toolCallMsgIndex !== -1) {
+        newMessages[toolCallMsgIndex] = {
+          ...newMessages[toolCallMsgIndex],
+          status: approved ? 'completed' : 'failed',
+          result,
+          error: approved ? null : '用户拒绝'
+        }
+      }
+      return newMessages
+    })
+    
+    // 通过 WebSocket 发送用户确认结果给后端
+    try {
+      wsService.sendToolResult(callId, 'user_confirm', result, toolCall.session_id, approved)
+      console.log('[Chat] 已发送用户确认结果给后端')
+    } catch (err) {
+      console.error('[Chat] 发送确认结果失败:', err)
+      message.error('发送确认结果失败')
+    }
+  }
+
+  const handleUserAnswer = (callId, answer) => {
+    console.log('[Chat] 用户回答结果:', { callId, answer })
+    
+    const toolCall = toolCallsRef.current[callId]
+    if (!toolCall) {
+      console.error('[Chat] 未找到工具调用:', callId)
+      return
+    }
+    
+    const result = {
+      answer,
+      response: answer
+    }
+    
+    // 更新工具调用状态
+    toolCallsRef.current[callId] = {
+      ...toolCall,
+      status: 'completed',
+      result,
+      error: null
+    }
+    
+    // 更新消息列表中的工具调用状态
+    setMessages(prev => {
+      const newMessages = [...prev]
+      const toolCallMsgIndex = newMessages.findIndex(msg => msg.call_id === callId)
+      if (toolCallMsgIndex !== -1) {
+        newMessages[toolCallMsgIndex] = {
+          ...newMessages[toolCallMsgIndex],
+          status: 'completed',
+          result,
+          error: null
+        }
+      }
+      return newMessages
+    })
+    
+    // 通过 WebSocket 发送用户回答结果给后端
+    try {
+      wsService.sendToolResult(callId, 'ask_user', result, toolCall.session_id, true)
+      console.log('[Chat] 已发送用户回答结果给后端')
+    } catch (err) {
+      console.error('[Chat] 发送回答结果失败:', err)
+      message.error('发送回答结果失败')
+    }
+  }
+
   const handleNewChat = (session) => {
     setActiveSession(session)
     setMessages([])
@@ -490,23 +678,29 @@ function Chat() {
                         status={msg.status}
                         result={msg.result}
                         error={msg.error}
+                        onConfirm={msg.tool_name === 'user_confirm' && msg.status === 'calling' 
+                          ? (approved) => handleUserConfirm(msg.call_id, approved)
+                          : undefined
+                        }
+                        onAnswer={msg.tool_name === 'ask_user' && msg.status === 'calling'
+                          ? (answer) => handleUserAnswer(msg.call_id, answer)
+                          : undefined
+                        }
                       />
                     ) : msg.role === 'assistant' && msg.content && typeof msg.content === 'string' && msg.content.startsWith('{') ? (
-                      // 检查是否是旧格式的工具调用消息
+                      // 检查是否是结构化存储的工具调用消息
                       (() => {
                         try {
                           const content = JSON.parse(msg.content);
-                          if (content.type === 'tool_calls' && content.tool_calls) {
+                          if (content.type === 'tool_call') {
                             return (
-                              <div className="tool-call-message">
-                                <p><strong>工具调用：</strong></p>
-                                {content.tool_calls.map((tool_call, index) => (
-                                  <div key={index} className="tool-call-item">
-                                    <p><strong>工具：</strong>{tool_call.function?.name || 'unknown'}</p>
-                                    <p><strong>参数：</strong>{JSON.stringify(tool_call.function?.arguments || {})}</p>
-                                  </div>
-                                ))}
-                              </div>
+                              <ToolCallDisplay
+                                toolName={content.tool_name}
+                                arguments={content.arguments}
+                                status={content.success ? 'completed' : 'failed'}
+                                result={content.result}
+                                error={content.error}
+                              />
                             );
                           }
                         } catch (e) {

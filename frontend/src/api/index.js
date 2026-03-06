@@ -1,4 +1,5 @@
-const API_BASE = 'http://localhost:18123/api'
+// 使用相对路径，通过 Vite 代理访问后端
+const API_BASE = '/api'
 
 /**
  * 通用请求处理函数

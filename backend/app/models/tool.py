@@ -84,6 +84,46 @@ class Tool(db.Model):
                     'required': ['path']
                 }
             },
+            {
+                'name': 'user_confirm',
+                'description': '向用户请求确认，用户可以选择同意或拒绝',
+                'category': 'user_interaction',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'message': {
+                            'type': 'string',
+                            'description': '需要用户确认的消息内容',
+                            'required': True
+                        }
+                    },
+                    'required': ['message']
+                }
+            },
+            {
+                'name': 'ask_user',
+                'description': '向用户提问，用户可以输入回答或选择选项',
+                'category': 'user_interaction',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'question': {
+                            'type': 'string',
+                            'description': '要向用户提出的问题',
+                            'required': True
+                        },
+                        'options': {
+                            'type': 'array',
+                            'items': {
+                                'type': 'string'
+                            },
+                            'description': '可选的回答选项列表，用户可以从中选择',
+                            'required': False
+                        }
+                    },
+                    'required': ['question']
+                }
+            },
         ]
 
         # 检查表是否存在

@@ -115,7 +115,6 @@ def _handle_chat_message(data: Dict[str, Any]):
 
         # 用于存储工具调用信息，以便在收到结果后继续对话
         pending_tool_calls = {}
-        original_messages = []
         ai_tool_calls = []
 
         # 使用流式聊天服务
@@ -139,7 +138,8 @@ def _handle_chat_message(data: Dict[str, Any]):
                 })
                 emit('response:start', {
                     'session_id': session_id,
-                    'model': event.get('model')
+                    'model': event.get('model'),
+                    'is_continuation': event.get('is_continuation', False)
                 })
             
             elif event_type == 'chunk':
@@ -149,50 +149,39 @@ def _handle_chat_message(data: Dict[str, Any]):
                     'chunk_id': event.get('chunk_id')
                 })
             
-            elif event_type == 'tool_result_needed':
+            elif event_type == 'tool_call':
                 # AI 需要调用工具，等待前端执行
-                tool_calls = event.get('tool_calls', [])
-                message_id = event.get('message_id')
+                call_id = event.get('call_id')
+                tool_name = event.get('tool_name')
+                arguments = event.get('arguments')
                 
-                # 保存工具调用信息（包含完整的 call_id 和参数）
-                for tool_call in tool_calls:
-                    call_id = tool_call.get('call_id')
-                    tool_name = tool_call.get('tool_name')
-                    
-                    # 过滤掉无效的工具调用
-                    if not call_id or not tool_name:
-                        logger.warning(f"过滤掉无效的工具调用 - call_id: {call_id}, tool_name: {tool_name}")
-                        continue
-                    
-                    pending_tool_calls[call_id] = {
-                        'call_id': call_id,
-                        'tool_name': tool_name,
-                        'arguments': tool_call.get('arguments'),
-                        'message_id': message_id
+                # 过滤掉无效的工具调用
+                if not call_id or not tool_name:
+                    logger.warning(f"过滤掉无效的工具调用 - call_id: {call_id}, tool_name: {tool_name}")
+                    continue
+                
+                # 保存工具调用信息
+                pending_tool_calls[call_id] = {
+                    'call_id': call_id,
+                    'tool_name': tool_name,
+                    'arguments': arguments
+                }
+                ai_tool_calls.append({
+                    'id': call_id,
+                    'function': {
+                        'name': tool_name,
+                        'arguments': json.dumps(arguments, ensure_ascii=False)
                     }
-                    ai_tool_calls.append({
-                        'id': call_id,
-                        'function': {
-                            'name': tool_name,
-                            'arguments': json.dumps(tool_call.get('arguments', {}), ensure_ascii=False)
-                        }
-                    })
+                })
                 
-                # 保存原始消息用于后续对话
-                original_messages = event.get('original_messages', [])
-                
-                # 发送工具调用事件给前端
-                logger.info(f"AI 请求调用工具 - 会话：{session_id}, 工具数量：{len(tool_calls)}, 有效数量：{len(pending_tool_calls)}")
-                for tool_call in tool_calls:
-                    call_id = tool_call.get('call_id')
-                    if not call_id:  # 只发送有效的工具调用
-                        continue
-                    emit('tool:call', {
-                        'call_id': call_id,
-                        'tool_name': tool_call.get('tool_name'),
-                        'arguments': tool_call.get('arguments'),
-                        'session_id': session_id
-                    })
+                # 发送工具调用事件给前端（前端会显示 Loading）
+                logger.info(f"AI 请求调用工具 - 会话：{session_id}, 工具：{tool_name}")
+                emit('tool:call', {
+                    'call_id': call_id,
+                    'tool_name': tool_name,
+                    'arguments': arguments,
+                    'session_id': session_id
+                })
                 
                 # 注意：这里生成器已返回，等待前端通过 tool:result 返回结果
             
@@ -208,6 +197,7 @@ def _handle_chat_message(data: Dict[str, Any]):
             
             elif event_type == 'tool_result':
                 # 后端自动执行工具的结果（兼容模式）
+                logger.info(f"收到 tool_result 事件 - 会话：{session_id}, 工具：{event.get('tool_name')}, 成功：{event.get('success')}")
                 emit('tool:executed', {
                     'call_id': event.get('call_id'),
                     'tool_name': event.get('tool_name'),
@@ -215,6 +205,7 @@ def _handle_chat_message(data: Dict[str, Any]):
                     'success': event.get('success'),
                     'session_id': session_id
                 })
+                logger.info(f"已发送 tool:executed 事件 - 会话：{session_id}")
             
             elif event_type == 'error':
                 emit('error', {

@@ -16,7 +16,7 @@ from utils.logger import logger
 
 # 灵魂记忆文件路径
 SOUL_MEMORY_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(__file__))),
+    os.path.dirname(os.path.dirname(__file__)),
     'ai_memories',
     'soul.md'
 )
@@ -74,35 +74,22 @@ def _build_tools_schema() -> List[Dict[str, Any]]:
     tools_dict = get_all_tools()
     tools_schema = []
     
-    # 处理字典形式的工具返回
+    # 直接遍历工具字典
     if isinstance(tools_dict, dict):
-        tools_list = list(tools_dict.values())
-    else:
-        tools_list = tools_dict
-    
-    for tool in tools_list:
-        if hasattr(tool, 'to_dict'):
-            tool_info = tool.to_dict()
-        else:
-            tool_info = {
-                'name': getattr(tool, 'name', 'unknown'),
-                'description': getattr(tool, 'description', ''),
-                'parameters': getattr(tool, 'parameters', {})
+        for tool_name, tool_info in tools_dict.items():
+            tool_dict = {
+                "type": "function",
+                "function": {
+                    "name": tool_info.get('name', ''),
+                    "description": tool_info.get('description', ''),
+                    "parameters": tool_info.get('parameters', {
+                        "type": "object",
+                        "properties": {},
+                        "required": []
+                    })
+                }
             }
-        
-        tool_dict = {
-            "type": "function",
-            "function": {
-                "name": tool_info.get('name', ''),
-                "description": tool_info.get('description', ''),
-                "parameters": tool_info.get('parameters', {
-                    "type": "object",
-                    "properties": {},
-                    "required": []
-                })
-            }
-        }
-        tools_schema.append(tool_dict)
+            tools_schema.append(tool_dict)
     
     return tools_schema
 
@@ -121,26 +108,21 @@ def _execute_tool(tool_name: str, arguments: Dict[str, Any]) -> Tuple[bool, Any]
     try:
         tools_dict = get_all_tools()
         
-        # 处理字典形式的工具返回
-        if isinstance(tools_dict, dict):
-            tool = tools_dict.get(tool_name)
-        else:
-            tool = None
-            for t in tools_dict:
-                if hasattr(t, 'name') and t.name == tool_name:
-                    tool = t
-                    break
+        # 获取工具信息
+        tool_info = tools_dict.get(tool_name) if isinstance(tools_dict, dict) else None
         
-        if not tool:
+        if not tool_info:
             logger.warning(f"未找到工具：{tool_name}")
             return False, f"工具 '{tool_name}' 不存在"
         
-        # 执行工具
-        if hasattr(tool, 'execute'):
-            result = tool.execute(**arguments)
-        else:
-            logger.warning(f"工具 {tool_name} 没有 execute 方法")
+        # 获取工具函数
+        tool_func = tool_info.get('func')
+        if not tool_func:
+            logger.warning(f"工具 {tool_name} 没有关联的函数")
             return False, f"工具 '{tool_name}' 不可执行"
+        
+        # 执行工具函数
+        result = tool_func(**arguments)
         
         logger.info(f"工具执行成功 - 工具：{tool_name}, 结果：{result}")
         return True, result
@@ -210,7 +192,7 @@ def _save_tool_call_result(
     success: bool
 ) -> None:
     """
-    保存工具调用结果到聊天历史（Markdown格式）
+    保存工具调用结果到聊天历史（结构化 JSON 格式）
     
     Args:
         session_id: 会话 ID
@@ -220,19 +202,21 @@ def _save_tool_call_result(
         result: 执行结果
         success: 是否成功
     """
-    # 使用 Markdown 格式记录工具调用和结果
-    if success:
-        result_str = json.dumps(result, ensure_ascii=False, indent=2) if isinstance(result, (dict, list)) else str(result)
-        content = f"### 🔧 工具调用结果\n\n**工具名称**: `{tool_name}`\n\n**调用参数**:\n```json\n{json.dumps(arguments, ensure_ascii=False, indent=2)}\n```\n\n**执行结果**:\n```\n{result_str}\n```\n"
-    else:
-        error_msg = result.get('error', '未知错误') if isinstance(result, dict) else str(result)
-        content = f"### 🔧 工具调用结果\n\n**工具名称**: `{tool_name}`\n\n**调用参数**:\n```json\n{json.dumps(arguments, ensure_ascii=False, indent=2)}\n```\n\n**执行失败**:\n```\n{error_msg}\n```\n"
+    # 使用结构化 JSON 格式记录工具调用和结果
+    content = {
+        'type': 'tool_call',
+        'tool_name': tool_name,
+        'arguments': arguments,
+        'result': result if success else None,
+        'error': result.get('error') if not success and isinstance(result, dict) else (result if not success else None),
+        'success': success
+    }
     
     _save_message(
         session_id=session_id,
         model_id=model_id,
         role='assistant',
-        content=content
+        content=json.dumps(content, ensure_ascii=False)
     )
 
 
@@ -574,6 +558,8 @@ def chat_stream_advanced(
             full_response = ""
             tool_calls = []
             chunk_count = 0
+            has_tool_calls = False
+            tool_call_chunks = []  # 存储工具调用的 chunk
             
             for line in response.iter_lines():
                 if line:
@@ -599,14 +585,41 @@ def chat_stream_advanced(
                         
                         delta = choices[0].get('delta', {})
                         
+                        # 检测工具调用 - 流式累积 tool_calls
                         if 'tool_calls' in delta and delta['tool_calls']:
-                            tool_calls.extend(delta['tool_calls'])
+                            has_tool_calls = True
+                            
+                            # 流式累积 tool_calls，按索引合并
+                            for tc in delta['tool_calls']:
+                                index = tc.get('index')
+                                if index is not None:
+                                    # 如果这个索引还没有，创建新条目
+                                    if len(tool_calls) <= index:
+                                        tool_calls.append({
+                                            'id': '',
+                                            'type': 'function',
+                                            'function': {
+                                                'name': '',
+                                                'arguments': ''
+                                            }
+                                        })
+                                    
+                                    # 累积数据
+                                    if 'id' in tc and tc['id']:
+                                        tool_calls[index]['id'] = tc['id']
+                                    if 'type' in tc and tc['type']:
+                                        tool_calls[index]['type'] = tc['type']
+                                    if 'function' in tc:
+                                        if 'name' in tc['function'] and tc['function']['name']:
+                                            tool_calls[index]['function']['name'] = tc['function']['name']
+                                        if 'arguments' in tc['function'] and tc['function']['arguments']:
+                                            tool_calls[index]['function']['arguments'] += tc['function']['arguments']
                         
+                        # 累积文本内容（立即发送，支持调用前和调用后都有 content）
                         content = delta.get('content', '')
                         if content:
                             full_response += content
                             chunk_count += 1
-                            
                             yield {
                                 'type': 'chunk',
                                 'content': content,
@@ -616,22 +629,23 @@ def chat_stream_advanced(
                     
                     except json.JSONDecodeError:
                         continue
-                    except Exception:
+                    except Exception as e:
+                        logger.warning(f"解析 chunk 失败：{e}")
                         continue
             
             # 保存完整响应
             ai_msg = None
             if full_response or tool_calls:
+                # 更新会话时间
+                if chat_session:
+                    chat_session.updated_at = datetime.now(timezone.utc)
+                    if not chat_session.title:
+                        chat_session.title = message[:50]
+                    db.session.commit()
+                
                 # 如果有工具调用，处理工具调用
                 if tool_calls and enable_tools:
                     logger.info(f"检测到 {len(tool_calls)} 个工具调用")
-                    
-                    # 更新会话时间
-                    if chat_session:
-                        chat_session.updated_at = datetime.now(timezone.utc)
-                        if not chat_session.title:
-                            chat_session.title = message[:50]
-                        db.session.commit()
                     
                     # 处理工具调用
                     executed_tool_results = []
@@ -647,7 +661,8 @@ def chat_stream_advanced(
                         
                         logger.info(f"执行工具 - 工具：{tool_name}, 参数：{tool_args}")
                         
-                        # 发送工具调用事件
+                        # 发送工具调用事件（前端会显示 Loading）
+                        logger.info(f"发送 tool_call 事件 - 会话：{session_id}, 工具：{tool_name}")
                         yield {
                             'type': 'tool_call',
                             'call_id': call_id,
@@ -656,48 +671,61 @@ def chat_stream_advanced(
                             'session_id': session_id
                         }
                         
-                        # 执行工具
-                        success, tool_result = _execute_tool(tool_name, tool_args)
-                        
-                        # 发送工具执行结果事件
-                        yield {
-                            'type': 'tool_result',
-                            'call_id': call_id,
-                            'tool_name': tool_name,
-                            'result': tool_result,
-                            'success': success,
-                            'session_id': session_id
-                        }
-                        
-                        # 保存工具调用结果
-                        _save_tool_call_result(
-                            session_id=session_id,
-                            model_id=model_id,
-                            tool_name=tool_name,
-                            arguments=tool_args,
-                            result=tool_result,
-                            success=success
-                        )
-                        
-                        executed_tool_results.append({
-                            'call_id': call_id,
-                            'tool_name': tool_name,
-                            'arguments': tool_args,
-                            'result': tool_result,
-                            'success': success
-                        })
+                        # 对于 user_confirm 和 ask_user 工具，不自动执行，等待前端返回用户交互结果
+                        if tool_name in ['user_confirm', 'ask_user']:
+                            logger.info(f"{tool_name} 工具，等待前端返回用户交互结果")
+                            # 不执行工具，等待前端通过 WebSocket 返回结果
+                            # 这里先返回一个占位结果，实际结果由 _handle_tool_result 处理
+                            continue
+                        else:
+                            # 执行其他工具
+                            success, tool_result = _execute_tool(tool_name, tool_args)
+                            
+                            logger.info(f"工具执行完成 - 工具：{tool_name}, 成功：{success}")
+                            
+                            # 发送工具执行结果事件
+                            logger.info(f"发送 tool_result 事件 - 会话：{session_id}, 工具：{tool_name}")
+                            yield {
+                                'type': 'tool_result',
+                                'call_id': call_id,
+                                'tool_name': tool_name,
+                                'result': tool_result,
+                                'success': success,
+                                'session_id': session_id
+                            }
+                            
+                            # 保存工具调用结果
+                            _save_tool_call_result(
+                                session_id=session_id,
+                                model_id=model_id,
+                                tool_name=tool_name,
+                                arguments=tool_args,
+                                result=tool_result,
+                                success=success
+                            )
+                            
+                            executed_tool_results.append({
+                                'call_id': call_id,
+                                'tool_name': tool_name,
+                                'arguments': tool_args,
+                                'result': tool_result,
+                                'success': success
+                            })
                     
-                    # 如果有工具调用，再次调用 AI 来处理工具结果
+                    # 将工具结果返回给 AI 进行二次处理，获取最终响应
                     if executed_tool_results:
                         logger.info(f"发送工具结果给 AI 进行二次处理 - 会话：{session_id}")
+                        
+                        # 保存调用前的 content（如果有）
+                        pre_tool_content = full_response
                         
                         # 添加工具调用和结果到消息
                         tool_messages = []
                         
-                        # 添加 AI 的工具调用消息
+                        # 添加 AI 的工具调用消息（保留调用前的 content）
                         tool_call_msg = {
                             'role': 'assistant',
-                            'content': '',
+                            'content': pre_tool_content if pre_tool_content else None,
                             'tool_calls': tool_calls
                         }
                         tool_messages.append(tool_call_msg)
@@ -735,6 +763,7 @@ def chat_stream_advanced(
                             }
                             
                             # 处理第二次流式响应
+                            post_tool_response = ""
                             for line in response2.iter_lines():
                                 if line:
                                     line = line.decode('utf-8')
@@ -761,7 +790,7 @@ def chat_stream_advanced(
                                         content = delta.get('content', '')
                                         
                                         if content:
-                                            full_response += content
+                                            post_tool_response += content
                                             chunk_count += 1
                                             logger.debug(f"收到 AI chunk #{chunk_count}: {content[:50]}")
                                             
@@ -777,17 +806,46 @@ def chat_stream_advanced(
                                     except Exception:
                                         continue
                             
+                            # 不合并调用前和调用后的 content，分开保存
+                            # 先保存调用前的 content（如果有）
+                            if pre_tool_content:
+                                pre_tool_msg = _save_message(
+                                    session_id=session_id,
+                                    model_id=model_id,
+                                    role='assistant',
+                                    content=pre_tool_content
+                                )
+                                logger.info(f"AI 工具调用前的响应已保存 - 会话：{session_id}")
+                            
+                            # 保存调用后的 content（如果有）
+                            if post_tool_response:
+                                ai_msg = _save_message(
+                                    session_id=session_id,
+                                    model_id=model_id,
+                                    role='assistant',
+                                    content=post_tool_response
+                                )
+                                logger.info(f"AI 工具调用后的响应已保存 - 会话：{session_id}")
+                            
+                            # full_response 用于返回给前端（保持完整）
+                            if pre_tool_content and post_tool_response:
+                                full_response = pre_tool_content + post_tool_response
+                            elif post_tool_response:
+                                full_response = post_tool_response
+                            elif pre_tool_content:
+                                full_response = pre_tool_content
+                            
                             logger.info(f"第二次 AI 响应结束 - 会话：{session_id}")
                     
-                    # 保存最终响应
-                    if full_response:
+                    # 如果没有工具调用，保存正常响应
+                    if not executed_tool_results and full_response:
                         ai_msg = _save_message(
                             session_id=session_id,
                             model_id=model_id,
                             role='assistant',
                             content=full_response
                         )
-                        logger.info(f"AI 最终响应已保存 - 会话：{session_id}")
+                        logger.info(f"AI 响应已保存 - 会话：{session_id}")
                 else:
                     # 没有工具调用，保存正常响应
                     if full_response:
@@ -806,9 +864,12 @@ def chat_stream_advanced(
                             db.session.commit()
                 
                 # 发送完整响应事件
+                # 如果有工具调用，content 应该是 post_tool_response（最后一条消息的内容）
+                # 如果没有工具调用，content 是 full_response
+                complete_content = post_tool_response if executed_tool_results else full_response
                 yield {
                     'type': 'complete',
-                    'content': full_response,
+                    'content': complete_content,
                     'session_id': session_id,
                     'message_id': ai_msg.id if ai_msg else None,
                     'chunk_count': chunk_count
