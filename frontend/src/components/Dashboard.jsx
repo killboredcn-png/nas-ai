@@ -38,11 +38,11 @@ const MENU_ITEMS = [
     path: '/knowledge-base'
   },
   {
-    key: 'plugins',
+    key: 'tools',
     icon: <AppstoreOutlined />,
     label: '工具管理',
-    path: '/plugins',
-    disabled: true
+    path: '/tools',
+    disabled: false
   },
   {
     key: 'tasks',
@@ -65,7 +65,7 @@ function Dashboard({ user, onLogout }) {
     const pathname = location.pathname
     if (pathname === '/' || pathname === '/chat' || pathname.includes('/chat')) return 'chat'
     if (pathname.includes('models')) return 'models'
-    if (pathname.includes('plugins')) return 'plugins'
+    if (pathname.includes('tools')) return 'tools'
     if (pathname.includes('knowledge-base')) return 'knowledge-base'
     if (pathname.includes('tasks')) return 'tasks'
     return 'chat'
@@ -142,6 +142,9 @@ function Dashboard({ user, onLogout }) {
       setActiveSession(session)
       setActiveModel(models.find(m => m.id === session.model_id))
       
+      // 导航到聊天页面
+      navigate('/chat')
+      
       // 通知聊天页面加载会话
       window.dispatchEvent(new CustomEvent('switchChatModel', {
         detail: { 
@@ -168,6 +171,9 @@ function Dashboard({ user, onLogout }) {
       const session = data.session
 
       setActiveSession(session)
+
+      // 导航到聊天页面
+      navigate('/chat')
 
       // 通知聊天页面开始新会话
       window.dispatchEvent(new CustomEvent('newChat', {

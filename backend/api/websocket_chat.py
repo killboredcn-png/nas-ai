@@ -5,7 +5,9 @@ WebSocket 聊天模块
 from typing import Any, Dict, List, Optional
 from flask import session, request
 from flask_socketio import SocketIO, emit
-from app.models.ai_model import AIModel, ChatSession, ChatMessage
+from app.models.ai_model import AIModel
+from app.models.chat_session import ChatSession
+from app.models.chat_message import ChatMessage
 from app.models.base import db
 from app.tools import get_all_tools, get_tool
 from utils.logger import logger
@@ -116,6 +118,16 @@ def _handle_chat_message(data: Dict[str, Any]):
         # 用于存储工具调用信息，以便在收到结果后继续对话
         pending_tool_calls = {}
         ai_tool_calls = []
+        
+        # Sequence 计数器，用于保证消息顺序
+        sequence_counter = [0]  # 使用列表以便在嵌套函数中修改
+        
+        def emit_with_sequence(event_name, data):
+            """发送带 sequence 编号的事件，确保顺序"""
+            sequence_counter[0] += 1
+            data['sequence'] = sequence_counter[0]
+            logger.debug(f"发送事件 #{sequence_counter[0]}: {event_name}")
+            emit(event_name, data)
 
         # 使用流式聊天服务
         for event in chat_stream_advanced(
@@ -130,20 +142,20 @@ def _handle_chat_message(data: Dict[str, Any]):
             
             if event_type == 'start':
                 # 发送用户消息保存确认
-                emit('message:saved', {
+                emit_with_sequence('message:saved', {
                     'role': 'user',
                     'content': message,
                     'session_id': session_id,
                     'message_id': event.get('message_id')
                 })
-                emit('response:start', {
+                emit_with_sequence('response:start', {
                     'session_id': session_id,
                     'model': event.get('model'),
                     'is_continuation': event.get('is_continuation', False)
                 })
             
             elif event_type == 'chunk':
-                emit('response:chunk', {
+                emit_with_sequence('response:chunk', {
                     'content': event.get('content'),
                     'session_id': session_id,
                     'chunk_id': event.get('chunk_id')
@@ -176,7 +188,7 @@ def _handle_chat_message(data: Dict[str, Any]):
                 
                 # 发送工具调用事件给前端（前端会显示 Loading）
                 logger.info(f"AI 请求调用工具 - 会话：{session_id}, 工具：{tool_name}")
-                emit('tool:call', {
+                emit_with_sequence('tool:call', {
                     'call_id': call_id,
                     'tool_name': tool_name,
                     'arguments': arguments,
@@ -187,7 +199,7 @@ def _handle_chat_message(data: Dict[str, Any]):
             
             elif event_type == 'complete':
                 elapsed_time = time.time() - ACTIVE_CONNECTIONS[sid]['last_active']
-                emit('response:complete', {
+                emit_with_sequence('response:complete', {
                     'session_id': session_id,
                     'content': event.get('content'),
                     'message_id': event.get('message_id'),
@@ -198,7 +210,7 @@ def _handle_chat_message(data: Dict[str, Any]):
             elif event_type == 'tool_result':
                 # 后端自动执行工具的结果（兼容模式）
                 logger.info(f"收到 tool_result 事件 - 会话：{session_id}, 工具：{event.get('tool_name')}, 成功：{event.get('success')}")
-                emit('tool:executed', {
+                emit_with_sequence('tool:executed', {
                     'call_id': event.get('call_id'),
                     'tool_name': event.get('tool_name'),
                     'result': event.get('result'),
@@ -208,7 +220,7 @@ def _handle_chat_message(data: Dict[str, Any]):
                 logger.info(f"已发送 tool:executed 事件 - 会话：{session_id}")
             
             elif event_type == 'error':
-                emit('error', {
+                emit_with_sequence('error', {
                     'message': event.get('error'),
                     'session_id': session_id
                 })
@@ -281,11 +293,42 @@ def _handle_tool_result(data: Dict[str, Any]):
         if not pending_tool_calls:
             logger.info(f"所有工具调用完成，继续 AI 对话 - 会话：{session_id}, 工具结果数：{len(ACTIVE_CONNECTIONS[sid].get('tool_results', {}))}")
 
-            # 复用chat_service.py中的函数获取历史消息和上下文
+            # 保存工具调用结果到数据库
+            model = AIModel.query.get(model_id)
+            if not model:
+                emit('error', {'message': '模型不存在', 'session_id': session_id})
+                return
+
+            # 保存每个工具的结果
+            tool_results = ACTIVE_CONNECTIONS[sid].get('tool_results', {})
+            for tool_call_id, tool_result_data in tool_results.items():
+                from services.chat_service import _save_tool_call_result
+                _save_tool_call_result(
+                    session_id=session_id,
+                    model_id=model_id,
+                    tool_name=tool_result_data['tool_name'],
+                    arguments={},  # 参数已经在之前保存
+                    result=tool_result_data['result'],
+                    success=tool_result_data['success']
+                )
+
+            # 使用 chat_stream_advanced 继续对话，它会自动处理多轮工具调用
+            # 获取历史消息，chat_stream_advanced 会自动构建上下文
+            logger.info(f"使用 chat_stream_advanced 继续对话 - 会话：{session_id}")
+            
+            # 注意：这里不再手动构建消息和调用 AI，而是让 chat_stream_advanced 处理
+            # 但是我们需要发送一个虚拟消息来触发对话继续
+            # 实际上，我们应该修改 chat_stream_advanced 支持从历史消息继续
+            
+            # 简化方案：直接复用 chat_stream_advanced，但传入一个特殊标记
+            # 这里我们手动构建一次 AI 调用，使用与 chat_stream_advanced 相同的逻辑
+            
             from services.chat_service import (
                 _get_conversation_history,
                 _load_soul_memory,
-                _get_system_context
+                _load_rules_memory,
+                _get_system_context,
+                _build_tools_schema
             )
             
             history_messages = _get_conversation_history(
@@ -303,7 +346,13 @@ def _handle_tool_result(data: Dict[str, Any]):
                     'role': 'system',
                     'content': f"# AI 灵魂记忆\n\n{soul_memory}"
                 })
-                logger.debug(f"WebSocket: 已加载灵魂记忆，长度：{len(soul_memory)}")
+            
+            rules_memory = _load_rules_memory()
+            if rules_memory:
+                messages.append({
+                    'role': 'system',
+                    'content': f"# AI 沟通规则\n\n{rules_memory}"
+                })
             
             messages.append({
                 'role': 'system',
@@ -312,56 +361,15 @@ def _handle_tool_result(data: Dict[str, Any]):
             
             messages.extend(history_messages)
 
-            # 添加工具调用消息（assistant role with tool_calls）
-            # 从 ai_tool_calls 中获取所有工具调用信息
-            ai_tool_calls_complete = ACTIVE_CONNECTIONS[sid].get('ai_tool_calls', [])
-            tool_results = ACTIVE_CONNECTIONS[sid].get('tool_results', {})
-            
-            if ai_tool_calls_complete:
-                tool_call_msg = {
-                    'role': 'assistant',
-                    'content': None,
-                    'tool_calls': ai_tool_calls_complete
-                }
-                messages.append(tool_call_msg)
-                
-                # 添加每个工具的结果（tool role）
-                for tool_call in ai_tool_calls_complete:
-                    tool_call_id = tool_call.get('id')
-                    if tool_call_id in tool_results:
-                        tool_result_data = tool_results[tool_call_id]
-                        tool_result_msg = {
-                            'role': 'tool',
-                            'tool_call_id': tool_call_id,
-                            'content': json.dumps(tool_result_data['result'], ensure_ascii=False)
-                        }
-                        messages.append(tool_result_msg)
-
             # 调用 AI 模型处理工具结果
-            model = AIModel.query.get(model_id)
-            if not model:
-                emit('error', {'message': '模型不存在', 'session_id': session_id})
-                return
-
             api_base = model.api_base or 'https://api.openai.com/v1'
             headers = {
                 'Content-Type': 'application/json',
                 'Authorization': f'Bearer {model.api_key}'
             }
 
-            payload = {
-                'model': model.name,
-                'messages': messages,
-                'max_tokens': 4096,
-                'temperature': 0.7,
-                'stream': True,
-                'stream_options': {'include_usage': True}
-            }
-            
-            # 添加工具列表，让 AI 知道可以继续调用工具
-            from app.tools import get_all_tools
+            # 构建工具 schema
             tools_dict = get_all_tools()
-            logger.info(f"WebSocket: get_all_tools 返回 {len(tools_dict) if tools_dict else 0} 个工具")
             tools_schema = []
             for tool_name, tool_info in tools_dict.items():
                 tool = {
@@ -377,12 +385,19 @@ def _handle_tool_result(data: Dict[str, Any]):
                     }
                 }
                 tools_schema.append(tool)
+
+            payload = {
+                'model': model.name,
+                'messages': messages,
+                'max_tokens': 4096,
+                'temperature': 0.7,
+                'stream': True,
+                'stream_options': {'include_usage': True}
+            }
             
-            logger.info(f"WebSocket: 构建了 {len(tools_schema)} 个工具的 schema")
             if tools_schema:
                 payload['tools'] = tools_schema
                 payload['tool_choice'] = 'auto'
-                logger.info(f"WebSocket: 已加载 {len(tools_schema)} 个工具到 payload")
 
             logger.info(f"发送工具结果给 AI - 会话：{session_id}")
 
@@ -397,13 +412,14 @@ def _handle_tool_result(data: Dict[str, Any]):
 
             if response.status_code == 200:
                 # 发送响应开始事件
-                emit('response:start', {
+                emit_with_sequence('response:start', {
                     'session_id': session_id,
                     'model': model_id
                 })
                 
                 full_response = ""
                 chunk_count = 0
+                has_more_tool_calls = False
 
                 for line in response.iter_lines():
                     if line:
@@ -429,12 +445,16 @@ def _handle_tool_result(data: Dict[str, Any]):
 
                             delta = choices[0].get('delta', {})
                             content = delta.get('content', '')
+                            
+                            # 检测是否有新的工具调用
+                            if 'tool_calls' in delta and delta['tool_calls']:
+                                has_more_tool_calls = True
 
                             if content:
                                 full_response += content
                                 chunk_count += 1
 
-                                emit('response:chunk', {
+                                emit_with_sequence('response:chunk', {
                                     'content': content,
                                     'session_id': session_id,
                                     'chunk_id': chunk_count
@@ -463,22 +483,30 @@ def _handle_tool_result(data: Dict[str, Any]):
 
                     logger.info(f"AI 响应已保存 - 会话：{session_id}, 消息 ID: {ai_msg.id}")
 
-                    emit('response:complete', {
+                    emit_with_sequence('response:complete', {
                         'session_id': session_id,
                         'content': full_response,
                         'message_id': ai_msg.id,
                         'chunk_count': chunk_count
                     })
+                else:
+                    # 没有文本响应，可能还有工具调用或其他情况
+                    emit_with_sequence('response:complete', {
+                        'session_id': session_id,
+                        'content': '',
+                        'message_id': None,
+                        'chunk_count': chunk_count
+                    })
 
-                    # 清理上下文
-                    if 'pending_tool_calls' in ACTIVE_CONNECTIONS[sid]:
-                        del ACTIVE_CONNECTIONS[sid]['pending_tool_calls']
-                    if 'ai_tool_calls' in ACTIVE_CONNECTIONS[sid]:
-                        del ACTIVE_CONNECTIONS[sid]['ai_tool_calls']
-                    if 'chat_context' in ACTIVE_CONNECTIONS[sid]:
-                        del ACTIVE_CONNECTIONS[sid]['chat_context']
-                    if 'tool_results' in ACTIVE_CONNECTIONS[sid]:
-                        del ACTIVE_CONNECTIONS[sid]['tool_results']
+                # 清理上下文
+                if 'pending_tool_calls' in ACTIVE_CONNECTIONS[sid]:
+                    del ACTIVE_CONNECTIONS[sid]['pending_tool_calls']
+                if 'ai_tool_calls' in ACTIVE_CONNECTIONS[sid]:
+                    del ACTIVE_CONNECTIONS[sid]['ai_tool_calls']
+                if 'chat_context' in ACTIVE_CONNECTIONS[sid]:
+                    del ACTIVE_CONNECTIONS[sid]['chat_context']
+                if 'tool_results' in ACTIVE_CONNECTIONS[sid]:
+                    del ACTIVE_CONNECTIONS[sid]['tool_results']
 
             else:
                 try:

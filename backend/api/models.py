@@ -6,7 +6,8 @@ from typing import Any, Dict, Tuple
 from datetime import datetime, timezone
 from flask import Blueprint, request, jsonify
 
-from app.models.ai_model import AIModel, ChatMessage
+from app.models.ai_model import AIModel
+from app.models.chat_message import ChatMessage
 from app.models.base import db
 from utils.decorators import login_required
 from utils.logger import logger

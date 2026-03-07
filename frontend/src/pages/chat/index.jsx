@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
-import { Button, Dropdown, message } from 'antd'
+import { Button, message } from 'antd'
 import {
   SendOutlined,
   BulbOutlined,
@@ -732,23 +732,13 @@ function Chat() {
 
       <div className="input-area">
         <div className="input-header">
-          <Dropdown
-            menu={{
-              items: [
-                {
-                  key: 'new-chat',
-                  icon: <EditOutlined />,
-                  label: '新对话',
-                  onClick: handleNewChat,
-                },
-              ],
-            }}
-            trigger={['hover']}
+          <Button 
+            className="new-chat-btn"
+            icon={<EditOutlined />}
+            onClick={handleNewChat}
           >
-            <Button className="new-chat-dropdown-btn">
-              <EditOutlined /> 新对话
-            </Button>
-          </Dropdown>
+            新对话
+          </Button>
           <ConnectionStatus />
         </div>
 

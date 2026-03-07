@@ -80,5 +80,9 @@ def create_app() -> Flask:
     app.register_blueprint(models_bp, url_prefix='/api')
     app.register_blueprint(chat_bp, url_prefix='/api')
     app.register_blueprint(knowledge_bp, url_prefix='/api')
+    
+    # 导入并注册工具管理蓝图
+    from api.tools import tools_bp
+    app.register_blueprint(tools_bp, url_prefix='/api')
 
     return app

@@ -1,0 +1,44 @@
+"""
+聊天会话模型
+"""
+from datetime import datetime, timezone
+from typing import Dict, Any
+
+from app.models.base import db
+
+
+class ChatSession(db.Model):
+    """聊天会话模型"""
+    __tablename__ = 'chat_sessions'
+
+    id = db.Column(db.Integer, primary_key=True)
+    model_id = db.Column(db.Integer, db.ForeignKey('ai_models.id'), nullable=False)
+    title = db.Column(db.String(200), nullable=True)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+    updated_at = db.Column(
+        db.DateTime,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc)
+    )
+
+    # 关系定义
+    messages = db.relationship(
+        'ChatMessage',
+        backref='session',
+        lazy='dynamic',
+        cascade='all, delete-orphan'
+    )
+
+    def to_dict(self) -> Dict[str, Any]:
+        """转换为字典"""
+        return {
+            'id': self.id,
+            'model_id': self.model_id,
+            'model_name': self.model.name if self.model else None,
+            'title': self.title,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+        }
+
+    def __repr__(self) -> str:
+        return f'<ChatSession {self.id} for Model {self.model_id}>'

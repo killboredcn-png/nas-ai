@@ -158,4 +158,17 @@ export const chatAPI = {
     request(`${API_BASE}/chat/session/${sessionId}`, { method: 'DELETE' }),
 }
 
+/**
+ * 工具管理相关 API
+ */
+export const toolsAPI = {
+  /**
+   * 获取工具列表
+   */
+  getAll: () => request(`${API_BASE}/tools`),
+}
+
+// 导出便捷函数
+export const getTools = toolsAPI.getAll;
+
 
