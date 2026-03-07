@@ -783,7 +783,7 @@ def chat_stream_advanced(
                         )
                         logger.info(f"AI 工具调用前的响应已保存 - 会话：{session_id}, 消息 ID: {pre_tool_msg.id}")
                     
-                    # 保存工具调用记录到历史消息
+                    # 保存工具调用记录到历史消息（用于 AI 对话上下文）
                     tool_call_record = {
                         'role': 'assistant',
                         'content': full_response if full_response else None,
@@ -791,14 +791,9 @@ def chat_stream_advanced(
                     }
                     history_messages.append(tool_call_record)
                     
-                    # 保存工具调用到数据库
-                    _save_tool_call(
-                        session_id=session_id,
-                        model_id=model_id,
-                        tool_name=tool_name,
-                        arguments=tool_args,
-                        call_id=call_id
-                    )
+                    # 注意：不保存 tool_call_pending 到数据库
+                    # 因为这是一个临时状态，当用户确认后会保存完整的工具调用结果
+                    # 如果保存 pending 状态，刷新页面时会显示多余的消息
                     
                     # 等待前端返回结果，这里先返回，由 WebSocket 的 _handle_tool_result 继续处理
                     return
