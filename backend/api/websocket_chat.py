@@ -26,8 +26,16 @@ CONNECTION_TIMEOUT = 300  # 5 分钟无活动自动断开
 ACTIVE_CONNECTIONS: Dict[str, Dict[str, Any]] = {}  # 存储活跃连接
 
 
-# 全局变量，存储SocketIO实例
+# 全局变量，存储 SocketIO 实例
 _socketio = None
+
+
+def _emit_with_sequence(event_name: str, data: Dict[str, Any], sequence_counter: List[int]):
+    """发送带 sequence 编号的事件，确保顺序"""
+    sequence_counter[0] += 1
+    data['sequence'] = sequence_counter[0]
+    logger.debug(f"发送事件 #{sequence_counter[0]}: {event_name}")
+    emit(event_name, data)
 
 
 def _handle_connect() -> bool:
@@ -122,13 +130,6 @@ def _handle_chat_message(data: Dict[str, Any]):
         # Sequence 计数器，用于保证消息顺序
         sequence_counter = [0]  # 使用列表以便在嵌套函数中修改
         
-        def emit_with_sequence(event_name, data):
-            """发送带 sequence 编号的事件，确保顺序"""
-            sequence_counter[0] += 1
-            data['sequence'] = sequence_counter[0]
-            logger.debug(f"发送事件 #{sequence_counter[0]}: {event_name}")
-            emit(event_name, data)
-
         # 使用流式聊天服务
         for event in chat_stream_advanced(
             model_id=model_id,
@@ -142,24 +143,24 @@ def _handle_chat_message(data: Dict[str, Any]):
             
             if event_type == 'start':
                 # 发送用户消息保存确认
-                emit_with_sequence('message:saved', {
+                _emit_with_sequence('message:saved', {
                     'role': 'user',
                     'content': message,
                     'session_id': session_id,
                     'message_id': event.get('message_id')
-                })
-                emit_with_sequence('response:start', {
+                }, sequence_counter)
+                _emit_with_sequence('response:start', {
                     'session_id': session_id,
                     'model': event.get('model'),
                     'is_continuation': event.get('is_continuation', False)
-                })
+                }, sequence_counter)
             
             elif event_type == 'chunk':
-                emit_with_sequence('response:chunk', {
+                _emit_with_sequence('response:chunk', {
                     'content': event.get('content'),
                     'session_id': session_id,
                     'chunk_id': event.get('chunk_id')
-                })
+                }, sequence_counter)
             
             elif event_type == 'tool_call':
                 # AI 需要调用工具，等待前端执行
@@ -188,42 +189,42 @@ def _handle_chat_message(data: Dict[str, Any]):
                 
                 # 发送工具调用事件给前端（前端会显示 Loading）
                 logger.info(f"AI 请求调用工具 - 会话：{session_id}, 工具：{tool_name}")
-                emit_with_sequence('tool:call', {
+                _emit_with_sequence('tool:call', {
                     'call_id': call_id,
                     'tool_name': tool_name,
                     'arguments': arguments,
                     'session_id': session_id
-                })
+                }, sequence_counter)
                 
                 # 注意：这里生成器已返回，等待前端通过 tool:result 返回结果
             
             elif event_type == 'complete':
                 elapsed_time = time.time() - ACTIVE_CONNECTIONS[sid]['last_active']
-                emit_with_sequence('response:complete', {
+                _emit_with_sequence('response:complete', {
                     'session_id': session_id,
                     'content': event.get('content'),
                     'message_id': event.get('message_id'),
                     'chunk_count': event.get('chunk_count'),
                     'elapsed_time': elapsed_time
-                })
+                }, sequence_counter)
             
             elif event_type == 'tool_result':
                 # 后端自动执行工具的结果（兼容模式）
                 logger.info(f"收到 tool_result 事件 - 会话：{session_id}, 工具：{event.get('tool_name')}, 成功：{event.get('success')}")
-                emit_with_sequence('tool:executed', {
+                _emit_with_sequence('tool:executed', {
                     'call_id': event.get('call_id'),
                     'tool_name': event.get('tool_name'),
                     'result': event.get('result'),
                     'success': event.get('success'),
                     'session_id': session_id
-                })
+                }, sequence_counter)
                 logger.info(f"已发送 tool:executed 事件 - 会话：{session_id}")
             
             elif event_type == 'error':
-                emit_with_sequence('error', {
+                _emit_with_sequence('error', {
                     'message': event.get('error'),
                     'session_id': session_id
-                })
+                }, sequence_counter)
 
         # 存储上下文信息用于后续工具结果处理
         if pending_tool_calls:
@@ -411,11 +412,14 @@ def _handle_tool_result(data: Dict[str, Any]):
             )
 
             if response.status_code == 200:
+                # Sequence 计数器，用于保证消息顺序
+                sequence_counter = [0]
+                
                 # 发送响应开始事件
-                emit_with_sequence('response:start', {
+                _emit_with_sequence('response:start', {
                     'session_id': session_id,
                     'model': model_id
-                })
+                }, sequence_counter)
                 
                 full_response = ""
                 chunk_count = 0
@@ -454,11 +458,11 @@ def _handle_tool_result(data: Dict[str, Any]):
                                 full_response += content
                                 chunk_count += 1
 
-                                emit_with_sequence('response:chunk', {
+                                _emit_with_sequence('response:chunk', {
                                     'content': content,
                                     'session_id': session_id,
                                     'chunk_id': chunk_count
-                                })
+                                }, sequence_counter)
 
                         except json.JSONDecodeError:
                             continue
@@ -483,20 +487,20 @@ def _handle_tool_result(data: Dict[str, Any]):
 
                     logger.info(f"AI 响应已保存 - 会话：{session_id}, 消息 ID: {ai_msg.id}")
 
-                    emit_with_sequence('response:complete', {
+                    _emit_with_sequence('response:complete', {
                         'session_id': session_id,
                         'content': full_response,
                         'message_id': ai_msg.id,
                         'chunk_count': chunk_count
-                    })
+                    }, sequence_counter)
                 else:
                     # 没有文本响应，可能还有工具调用或其他情况
-                    emit_with_sequence('response:complete', {
+                    _emit_with_sequence('response:complete', {
                         'session_id': session_id,
                         'content': '',
                         'message_id': None,
                         'chunk_count': chunk_count
-                    })
+                    }, sequence_counter)
 
                 # 清理上下文
                 if 'pending_tool_calls' in ACTIVE_CONNECTIONS[sid]:

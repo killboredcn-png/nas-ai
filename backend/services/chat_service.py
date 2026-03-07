@@ -231,10 +231,17 @@ def _save_tool_call_result(
         'type': 'tool_call',
         'tool_name': tool_name,
         'arguments': arguments,
-        'result': result if success else None,
-        'error': result.get('error') if not success and isinstance(result, dict) else (result if not success else None),
         'success': success
     }
+    
+    # 对于 user_confirm 工具，始终保存完整的用户确认结果
+    if tool_name == 'user_confirm' and isinstance(result, dict):
+        content['result'] = result
+        content['error'] = None
+    else:
+        # 其他工具的处理逻辑
+        content['result'] = result if success else None
+        content['error'] = result.get('error') if not success and isinstance(result, dict) else (result if not success else None)
     
     _save_message(
         session_id=session_id,

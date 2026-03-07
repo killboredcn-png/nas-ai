@@ -508,9 +508,9 @@ function Chat() {
     // 更新工具调用状态
     toolCallsRef.current[callId] = {
       ...toolCall,
-      status: approved ? 'completed' : 'failed',
+      status: 'completed',
       result,
-      error: approved ? null : '用户拒绝'
+      error: null
     }
     
     // 更新消息列表中的工具调用状态
@@ -520,17 +520,18 @@ function Chat() {
       if (toolCallMsgIndex !== -1) {
         newMessages[toolCallMsgIndex] = {
           ...newMessages[toolCallMsgIndex],
-          status: approved ? 'completed' : 'failed',
+          status: 'completed',
           result,
-          error: approved ? null : '用户拒绝'
+          error: null
         }
       }
       return newMessages
     })
     
     // 通过 WebSocket 发送用户确认结果给后端
+    // 注意：用户拒绝也是有效的用户反馈，不是错误，所以 success 始终为 true
     try {
-      wsService.sendToolResult(callId, 'user_confirm', result, toolCall.session_id, approved)
+      wsService.sendToolResult(callId, 'user_confirm', result, toolCall.session_id, true)
       console.log('[Chat] 已发送用户确认结果给后端')
     } catch (err) {
       console.error('[Chat] 发送确认结果失败:', err)
