@@ -156,6 +156,12 @@ export const chatAPI = {
    */
   deleteSession: (sessionId) =>
     request(`${API_BASE}/chat/session/${sessionId}`, { method: 'DELETE' }),
+
+  /**
+   * 清空所有历史会话
+   */
+  clearAllSessions: () =>
+    request(`${API_BASE}/chat/sessions`, { method: 'DELETE' }),
 }
 
 /**

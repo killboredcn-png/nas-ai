@@ -10,9 +10,10 @@ import {
   AppstoreOutlined,
   BulbOutlined,
   CheckSquareOutlined,
-  DeleteOutlined
+  DeleteOutlined,
+  ClearOutlined
 } from '@ant-design/icons'
-import { Button, Dropdown, message } from 'antd'
+import { Button, Dropdown, message, Popconfirm } from 'antd'
 import ThemeToggle from './ThemeToggle'
 import './Dashboard.css'
 import { authAPI, chatAPI, modelsAPI } from '../api'
@@ -206,6 +207,27 @@ function Dashboard({ user, onLogout }) {
     }
   }
 
+  const handleClearAllSessions = async () => {
+    if (sessions.length === 0) {
+      message.info('暂无历史会话')
+      return
+    }
+    
+    try {
+      await chatAPI.clearAllSessions()
+      message.success('已清空所有历史会话')
+      setSessions([])
+      setActiveSession(null)
+      // 通知聊天页面清空会话
+      window.dispatchEvent(new CustomEvent('newChat', {
+        detail: { session: null }
+      }))
+    } catch (err) {
+      console.error('清空会话失败:', err)
+      message.error('清空失败，请重试')
+    }
+  }
+
   const formatTime = (dateString) => {
     if (!dateString) return ''
     const date = new Date(dateString)
@@ -258,13 +280,21 @@ function Dashboard({ user, onLogout }) {
           <div className="chat-history-section">
             <div className="chat-history-header">
               <span>历史会话</span>
-              <Button
-                type="text"
-                icon={<EditOutlined />}
-                size="small"
-                onClick={handleNewChat}
-                title="新会话"
-              />
+              <Popconfirm
+                title="清空历史会话"
+                description={`确定要清空所有历史会话吗？共有 ${sessions.length} 个会话，此操作不可恢复。`}
+                onConfirm={handleClearAllSessions}
+                okText="确定"
+                cancelText="取消"
+                okButtonProps={{ danger: true }}
+              >
+                <Button
+                  type="text"
+                  icon={<ClearOutlined />}
+                  size="small"
+                  title="清空历史会话"
+                />
+              </Popconfirm>
             </div>
             <div className="chat-history-list">
               {sessions.length === 0 ? (

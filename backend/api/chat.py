@@ -255,6 +255,22 @@ def delete_session(session_id: int):
     return jsonify({'message': '会话已删除'}), 200
 
 
+@chat_bp.route('/chat/sessions', methods=['DELETE'])
+@login_required
+def delete_all_sessions():
+    """清空所有历史会话"""
+    try:
+        # 删除所有会话（cascade 会自动删除关联的消息）
+        ChatSession.query.delete()
+        db.session.commit()
+        
+        return jsonify({'message': '已清空所有历史会话'}), 200
+    except Exception as e:
+        logger.error(f'清空历史会话失败：{e}')
+        db.session.rollback()
+        return jsonify({'error': '清空失败，请重试'}), 500
+
+
 @chat_bp.route('/chat/<int:model_id>/<int:message_id>', methods=['DELETE'])
 @login_required
 def delete_message(model_id: int, message_id: int):
