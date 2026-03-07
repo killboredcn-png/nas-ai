@@ -112,7 +112,9 @@ def _handle_chat_message(data: Dict[str, Any]):
                 emit('error', {'message': '会话不存在'})
                 return
 
+        # 更新连接状态中的 session_id，确保切换会话后能正确保存消息
         ACTIVE_CONNECTIONS[sid]['session_id'] = session_id
+        logger.info(f"更新连接会话状态 - SID: {sid}, 会话 ID: {session_id}")
 
         # 发送确认
         emit('message:saved', {
@@ -254,9 +256,10 @@ def _handle_tool_result(data: Dict[str, Any]):
     tool_name = data.get('tool_name')
     result = data.get('result')
     success = data.get('success', True)
-    session_id = data.get('session_id')
+    # 优先使用前端传递的 session_id，而不是存储的上下文
+    frontend_session_id = data.get('session_id')
 
-    logger.info(f"收到工具执行结果 - 工具：{tool_name}, 会话：{session_id}, 调用 ID: {call_id}, 成功：{success}")
+    logger.info(f"收到工具执行结果 - 工具：{tool_name}, 前端传递会话：{frontend_session_id}, 调用 ID: {call_id}, 成功：{success}")
 
     try:
         # 获取存储的上下文信息
@@ -266,19 +269,27 @@ def _handle_tool_result(data: Dict[str, Any]):
 
         if not chat_context:
             logger.warning(f"未找到聊天上下文 - SID: {sid}")
-            emit('error', {'message': '未找到聊天上下文', 'session_id': session_id})
+            emit('error', {'message': '未找到聊天上下文', 'session_id': frontend_session_id})
             return
 
+        # 使用前端传递的 session_id（如果有的话），否则使用存储的上下文
+        # 这样可以确保前端切换会话后，工具结果发送到正确的会话
+        session_id = frontend_session_id if frontend_session_id else chat_context.get('session_id')
         model_id = chat_context.get('model_id')
-        session_id = chat_context.get('session_id')
+        
+        # 验证 session_id 是否存在
+        if not session_id:
+            logger.error(f"无法确定会话 ID - SID: {sid}, 前端传递：{frontend_session_id}, 上下文：{chat_context.get('session_id')}")
+            emit('error', {'message': '无法确定会话 ID', 'session_id': frontend_session_id})
+            return
 
         # 从待处理列表中移除已完成的工具调用
         if call_id in pending_tool_calls:
             del pending_tool_calls[call_id]
             ACTIVE_CONNECTIONS[sid]['pending_tool_calls'] = pending_tool_calls
-            logger.info(f"工具调用已完成 - 调用 ID: {call_id}, 剩余待处理：{len(pending_tool_calls)}")
+            logger.info(f"工具调用已完成 - 调用 ID: {call_id}, 剩余待处理：{len(pending_tool_calls)}, 使用会话 ID: {session_id}")
         else:
-            logger.warning(f"未找到待处理的工具调用 - 调用 ID: {call_id}")
+            logger.warning(f"未找到待处理的工具调用 - 调用 ID: {call_id}, 前端传递会话：{frontend_session_id}, 当前使用会话：{session_id}")
 
         # 保存工具结果到临时存储（用于构建消息）
         if 'tool_results' not in ACTIVE_CONNECTIONS[sid]:

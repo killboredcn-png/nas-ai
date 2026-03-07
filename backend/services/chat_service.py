@@ -602,6 +602,7 @@ def chat_stream_advanced(
         iteration = 0
         final_response_content = ""
         all_tool_calls = []
+        executed_tool_results = []
         
         while iteration < max_tool_iterations:
             iteration += 1

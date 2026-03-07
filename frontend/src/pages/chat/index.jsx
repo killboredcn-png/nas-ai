@@ -23,6 +23,7 @@ function Chat() {
   const [activeSession, setActiveSession] = useState(null)
   const [messages, setMessages] = useState([])
   const messagesRef = useRef([])  // 保存最新的消息列表引用
+  const activeSessionRef = useRef(null)  // 保存 activeSession 的最新值，避免闭包问题
   const [inputMessage, setInputMessage] = useState('')
   const [sending, setSending] = useState(false)
   const [isComposing, setIsComposing] = useState(false)
@@ -32,18 +33,20 @@ function Chat() {
   // 流式响应状态
   const [isStreaming, setIsStreaming] = useState(false)
   
-
-
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
   const streamingMessageRef = useRef(null)
   const streamStartTimeRef = useRef(null)
   const toolCallsRef = useRef({})  // 存储工具调用信息
 
-  // 同步更新 messagesRef
+  // 同步更新 messagesRef 和 activeSessionRef
   useEffect(() => {
     messagesRef.current = messages
   }, [messages])
+
+  useEffect(() => {
+    activeSessionRef.current = activeSession
+  }, [activeSession])
 
   // 初始化 WebSocket 连接
   useEffect(() => {
@@ -61,6 +64,23 @@ function Chat() {
     initWebSocket()
 
     // 注册事件监听
+    const handleWsMessageSaved = (data) => {
+      console.log('[WebSocket] 消息已保存:', data)
+      // 如果后端返回了 session_id 且当前没有 activeSession，更新它
+      // 使用 activeSessionRef 来避免闭包问题
+      if (data.session_id) {
+        const currentSessionId = activeSessionRef.current?.id
+        if (!currentSessionId) {
+          console.log('[WebSocket] 检测到新会话 ID，更新 activeSession:', data.session_id)
+          setActiveSession({ id: data.session_id, model_id: activeModel?.id })
+        } else if (currentSessionId !== data.session_id) {
+          // 如果 session_id 发生变化，也更新（切换会话的情况）
+          console.log('[WebSocket] 检测到会话切换，更新 activeSession:', data.session_id)
+          setActiveSession({ id: data.session_id, model_id: activeModel?.id })
+        }
+      }
+    }
+
     const handleWsResponseStart = (data) => {
       console.log('[WebSocket] 响应开始:', data)
       setIsStreaming(true)
@@ -326,6 +346,7 @@ function Chat() {
       setWsConnected(false)
     }
 
+    wsService.on('message:saved', handleWsMessageSaved)
     wsService.on('response:start', handleWsResponseStart)
     wsService.on('response:chunk', handleWsResponseChunk)
     wsService.on('response:complete', handleWsResponseComplete)
@@ -335,6 +356,7 @@ function Chat() {
     wsService.on('disconnected', handleWsDisconnected)
 
     return () => {
+      wsService.off('message:saved', handleWsMessageSaved)
       wsService.off('response:start', handleWsResponseStart)
       wsService.off('response:chunk', handleWsResponseChunk)
       wsService.off('response:complete', handleWsResponseComplete)
@@ -394,10 +416,16 @@ function Chat() {
       setActiveModel(model)
       setActiveSession(session || null)
       setMessages(newMessages)
+      // 清空待处理的工具调用，避免会话切换后工具结果发送到错误的会话
+      if (Object.keys(toolCallsRef.current).length > 0) {
+        console.log('[Chat] 切换会话，清空待处理工具调用:', Object.keys(toolCallsRef.current).length)
+        toolCallsRef.current = {}
+      }
     }
 
     const handleNewChatEvent = (event) => {
       const { session } = event.detail || {}
+      console.log('[Chat] 收到 newChat 事件:', { session, sessionId: session?.id })
       handleNewChat(session)
     }
 
@@ -492,7 +520,7 @@ function Chat() {
   }
 
   const handleUserConfirm = (callId, approved) => {
-    console.log('[Chat] 用户确认结果:', { callId, approved })
+    console.log('[Chat] 用户确认结果:', { callId, approved, currentSessionId: activeSession?.id })
     
     const toolCall = toolCallsRef.current[callId]
     if (!toolCall) {
@@ -530,9 +558,10 @@ function Chat() {
     
     // 通过 WebSocket 发送用户确认结果给后端
     // 注意：用户拒绝也是有效的用户反馈，不是错误，所以 success 始终为 true
+    // 使用当前活跃的 session_id，而不是工具调用时存储的 session_id，避免会话切换导致的问题
     try {
-      wsService.sendToolResult(callId, 'user_confirm', result, toolCall.session_id, true)
-      console.log('[Chat] 已发送用户确认结果给后端')
+      wsService.sendToolResult(callId, 'user_confirm', result, activeSession?.id || toolCall.session_id, true)
+      console.log('[Chat] 已发送用户确认结果给后端，使用会话 ID:', activeSession?.id || toolCall.session_id)
     } catch (err) {
       console.error('[Chat] 发送确认结果失败:', err)
       message.error('发送确认结果失败')
@@ -577,9 +606,10 @@ function Chat() {
     })
     
     // 通过 WebSocket 发送用户回答结果给后端
+    // 使用当前活跃的 session_id，而不是工具调用时存储的 session_id，避免会话切换导致的问题
     try {
-      wsService.sendToolResult(callId, 'ask_user', result, toolCall.session_id, true)
-      console.log('[Chat] 已发送用户回答结果给后端')
+      wsService.sendToolResult(callId, 'ask_user', result, activeSession?.id || toolCall.session_id, true)
+      console.log('[Chat] 已发送用户回答结果给后端，使用会话 ID:', activeSession?.id || toolCall.session_id)
     } catch (err) {
       console.error('[Chat] 发送回答结果失败:', err)
       message.error('发送回答结果失败')
@@ -587,10 +617,13 @@ function Chat() {
   }
 
   const handleNewChat = (session) => {
-    setActiveSession(session)
+    console.log('[Chat] 创建新会话:', session)
+    setActiveSession(session || null)
     setMessages([])
     setIsStreaming(false)
     streamingMessageRef.current = null
+    // 清空待处理的工具调用
+    toolCallsRef.current = {}
   }
 
   const handleKeyDown = (e) => {

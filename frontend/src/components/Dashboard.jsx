@@ -170,6 +170,12 @@ function Dashboard({ user, onLogout }) {
       // 创建新会话
       const data = await chatAPI.createSession(activeModel.id)
       const session = data.session
+      
+      console.log('[Dashboard] 创建新会话:', {
+        session,
+        sessionId: session?.id,
+        modelId: activeModel.id
+      })
 
       setActiveSession(session)
 
@@ -180,6 +186,7 @@ function Dashboard({ user, onLogout }) {
       window.dispatchEvent(new CustomEvent('newChat', {
         detail: { session: session }
       }))
+      console.log('[Dashboard] 已发送 newChat 事件，会话 ID:', session?.id)
       message.success('新会话已创建')
       fetchSessions()
     } catch (err) {
