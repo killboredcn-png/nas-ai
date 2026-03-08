@@ -17,5 +17,7 @@ export default defineConfig({
         ws: true,
       }
     }
-  }
+  },
+  // 复制资源到构建目录
+  publicDir: 'public',
 })
