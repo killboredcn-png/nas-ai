@@ -133,6 +133,12 @@ class WebSocketService {
         this.emit('tool:call', data)
       })
 
+      // 工具执行结果
+      this.socket.on('tool:executed', (data) => {
+        console.log('[WebSocket] 工具执行结果:', data)
+        this.emit('tool:executed', data)
+      })
+
       // 错误
       this.socket.on('error', (data) => {
         console.error('[WebSocket] 错误:', data)

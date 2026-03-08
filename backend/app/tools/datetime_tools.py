@@ -17,16 +17,16 @@ from .base import ToolRegistry
         }
     }
 )
-def get_current_time(time_format: str = '%Y-%m-%d %H:%M:%S') -> str:
+def get_current_time(format: str = '%Y-%m-%d %H:%M:%S') -> str:
     """
     获取当前北京时间
     
     Args:
-        time_format: 时间格式字符串，默认 '%Y-%m-%d %H:%M:%S'
+        format: 时间格式字符串，默认 '%Y-%m-%d %H:%M:%S'
         
     Returns:
         格式化的北京时间字符串
     """
     beijing_tz = timezone('Asia/Shanghai')
     now = datetime.now(beijing_tz)
-    return now.strftime(time_format)
+    return now.strftime(format)

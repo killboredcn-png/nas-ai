@@ -192,26 +192,36 @@
   border-top: 1px solid var(--border-color);
 }
 
-.markdown-renderer table {
+/* Table Wrapper for Horizontal Scroll */
+.markdown-renderer .table-wrapper {
   margin: 12px 0;
-  border-collapse: collapse;
-  width: 100%;
   overflow-x: auto;
-  display: block;
+  border-radius: 8px;
+  border: 1px solid var(--border-color);
+  display: inline-block;
+  max-width: 100%;
+}
+
+.markdown-renderer table {
+  margin: 0;
+  border-collapse: collapse;
+  width: auto;
+  min-width: 100%;
+  border-spacing: 0;
 }
 
 .markdown-renderer table tr {
-  display: block;
   margin: 0;
   padding: 0;
 }
 
 .markdown-renderer table th,
 .markdown-renderer table td {
-  display: table-cell;
   padding: 8px 12px;
   border: 1px solid var(--border-color);
   text-align: left;
+  word-break: break-word;
+  white-space: normal;
 }
 
 .markdown-renderer table th {
@@ -221,6 +231,10 @@
 
 .markdown-renderer table tr:nth-child(even) {
   background: var(--bg-tertiary);
+}
+
+.markdown-renderer table tr:hover {
+  background: rgba(0, 0, 0, 0.02);
 }
 
 .markdown-renderer img {

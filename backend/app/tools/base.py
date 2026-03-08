@@ -3,7 +3,7 @@
 定义工具的抽象基类
 """
 from abc import ABC, abstractmethod
-from typing import Any, Dict
+from typing import Any, Dict, Type
 
 
 class BaseTool(ABC):
@@ -38,3 +38,41 @@ class BaseTool(ABC):
             'description': self.description,
             'parameters': self.parameters
         }
+
+
+class ToolRegistry:
+    """工具注册器"""
+    
+    _tools: Dict[str, Dict[str, Any]] = {}
+    
+    @classmethod
+    def register(cls, name: str, description: str = '', parameters: Dict[str, Any] = None):
+        """工具注册装饰器（用于函数）"""
+        def decorator(func):
+            cls._tools[name] = {
+                'func': func,
+                'name': name,
+                'description': description,
+                'parameters': parameters or {
+                    'type': 'object',
+                    'properties': {},
+                    'required': []
+                }
+            }
+            return func
+        return decorator
+    
+    @classmethod
+    def get_tool(cls, name: str) -> Dict[str, Any]:
+        """获取指定工具信息"""
+        return cls._tools.get(name)
+    
+    @classmethod
+    def get_all_tools(cls) -> Dict[str, Dict[str, Any]]:
+        """获取所有注册的工具"""
+        return cls._tools.copy()
+    
+    @classmethod
+    def clear(cls):
+        """清空所有注册的工具"""
+        cls._tools = {}

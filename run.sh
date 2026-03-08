@@ -1,0 +1,288 @@
+#!/bin/bash
+# NAS AI 项目管理脚本
+# 用于启动、停止、重启服务
+# 支持 Linux/macOS 系统
+
+# 定义颜色常量
+GREEN="\033[0;32m"
+YELLOW="\033[1;33m"
+RED="\033[0;31m"
+BLUE="\033[0;34m"
+NC="\033[0m" # No Color
+
+# 项目根目录
+PROJECT_ROOT="$(cd "$(dirname "$0")" && pwd)"
+
+# PID 文件路径
+SERVER_PID_FILE="$PROJECT_ROOT/server.pid"
+
+# 日志文件路径
+SERVER_LOG="$PROJECT_ROOT/server.log"
+
+# 服务端口
+SERVER_PORT=18123
+
+# 检查服务是否正在运行
+check_service() {
+    local pid_file=$1
+    local service_name=$2
+
+    if [ -f "$pid_file" ]; then
+        local pid=$(cat "$pid_file")
+        if ps -p $pid > /dev/null 2>&1; then
+            echo -e "${GREEN}$service_name 正在运行，PID: $pid${NC}"
+            return 0
+        else
+            echo -e "${YELLOW}$service_name PID 文件存在，但进程不存在，正在清理...${NC}"
+            rm -f "$pid_file"
+        fi
+    fi
+    echo -e "${RED}$service_name 未运行${NC}"
+    return 1
+}
+
+# 启动后端服务（包含前端静态文件）
+start_server() {
+    if check_service "$SERVER_PID_FILE" "NAS AI 服务"; then
+        return
+    fi
+
+    echo -e "${GREEN}=== 启动 NAS AI 服务 ===${NC}"
+    cd "$PROJECT_ROOT/backend"
+
+    # 检查虚拟环境是否存在
+    if [ ! -d ".venv" ] && [ ! -d "venv" ]; then
+        echo -e "${YELLOW}创建 Python 虚拟环境...${NC}"
+        python3 -m venv .venv
+    fi
+
+    # 选择虚拟环境目录
+    if [ -d ".venv" ]; then
+        VENV_DIR=".venv"
+    else
+        VENV_DIR="venv"
+    fi
+
+    echo -e "${YELLOW}激活虚拟环境并安装依赖...${NC}"
+    source "$VENV_DIR/bin/activate"
+    pip install -r requirements.txt -q
+
+    echo -e "${YELLOW}启动服务（端口：$SERVER_PORT）...${NC}"
+    echo -e "${BLUE}访问地址：http://localhost:$SERVER_PORT${NC}"
+
+    nohup python run.py > "$SERVER_LOG" 2>&1 &
+    SERVER_PID=$!
+    echo $SERVER_PID > "$SERVER_PID_FILE"
+    echo -e "${GREEN}NAS AI 服务已启动，PID: $SERVER_PID${NC}"
+    echo -e "${YELLOW}日志文件：$SERVER_LOG${NC}"
+
+    # 返回到项目根目录
+    cd "$PROJECT_ROOT"
+}
+
+# 停止后端服务
+stop_server() {
+    echo -e "${RED}=== 停止 NAS AI 服务 ===${NC}"
+    if [ -f "$SERVER_PID_FILE" ]; then
+        local pid=$(cat "$SERVER_PID_FILE")
+        if ps -p $pid > /dev/null 2>&1; then
+            kill $pid 2>/dev/null
+            sleep 2
+            if ps -p $pid > /dev/null 2>&1; then
+                echo -e "${RED}服务停止失败，强制终止...${NC}"
+                kill -9 $pid 2>/dev/null
+            fi
+            echo -e "${GREEN}NAS AI 服务已停止${NC}"
+        else
+            echo -e "${YELLOW}服务进程不存在${NC}"
+        fi
+        rm -f "$SERVER_PID_FILE"
+    else
+        echo -e "${YELLOW}NAS AI 服务未运行${NC}"
+    fi
+}
+
+# 重启服务
+restart_server() {
+    echo -e "${BLUE}=== 重启 NAS AI 服务 ===${NC}"
+    stop_server
+    sleep 2
+    start_server
+}
+
+# 查看服务状态
+status_server() {
+    echo -e "${BLUE}=== NAS AI 服务状态 ===${NC}"
+    check_service "$SERVER_PID_FILE" "NAS AI 服务"
+
+    if [ -f "$SERVER_PID_FILE" ]; then
+        local pid=$(cat "$SERVER_PID_FILE")
+        if ps -p $pid > /dev/null 2>&1; then
+            echo -e "${BLUE}服务地址：http://localhost:$SERVER_PORT${NC}"
+        fi
+    fi
+    echo -e "${BLUE}====================${NC}"
+}
+
+# 查看日志
+view_logs() {
+    echo -e "${BLUE}=== NAS AI 服务日志 ===${NC}"
+    if [ -f "$SERVER_LOG" ]; then
+        tail -n 50 "$SERVER_LOG"
+    else
+        echo -e "${YELLOW}日志文件不存在${NC}"
+    fi
+}
+
+# 系统更新功能
+update_system() {
+    echo -e "${BLUE}=== 系统更新 ===${NC}"
+
+    # 1. 停止服务
+    echo -e "${YELLOW}1. 停止服务...${NC}"
+    stop_server
+
+    # 2. 执行 git pull
+    echo -e "${YELLOW}2. 拉取最新代码 (git pull)...${NC}"
+    cd "$PROJECT_ROOT"
+    git pull
+
+    if [ $? -ne 0 ]; then
+        echo -e "${RED}Git pull 失败，请检查网络连接或权限设置${NC}"
+        return 1
+    fi
+
+    # 3. 更新后端依赖
+    echo -e "${YELLOW}3. 更新后端依赖...${NC}"
+    cd "$PROJECT_ROOT/backend"
+    if [ -d ".venv" ]; then
+        source .venv/bin/activate
+    elif [ -d "venv" ]; then
+        source venv/bin/activate
+    fi
+    pip install -r requirements.txt -q
+
+    # 4. 更新前端依赖并构建
+    echo -e "${YELLOW}4. 更新前端依赖并构建...${NC}"
+    cd "$PROJECT_ROOT/frontend"
+    npm install --silent
+    npm run build --silent
+
+    # 5. 启动服务
+    echo -e "${YELLOW}5. 启动服务...${NC}"
+    cd "$PROJECT_ROOT"
+    start_server
+
+    echo -e "${GREEN}=== 系统更新完成 ===${NC}"
+}
+
+# 构建前端
+build_frontend() {
+    echo -e "${BLUE}=== 构建前端 ===${NC}"
+    cd "$PROJECT_ROOT/frontend"
+
+    echo -e "${YELLOW}安装依赖...${NC}"
+    npm install --silent
+
+    echo -e "${YELLOW}构建生产版本...${NC}"
+    npm run build
+
+    if [ $? -eq 0 ]; then
+        echo -e "${GREEN}前端构建完成${NC}"
+        echo -e "${BLUE}构建目录：$PROJECT_ROOT/frontend/dist${NC}"
+    else
+        echo -e "${RED}前端构建失败${NC}"
+    fi
+
+    cd "$PROJECT_ROOT"
+}
+
+# 显示菜单
+show_menu() {
+    echo -e "\n${BLUE}=========================================${NC}"
+    echo -e "${BLUE}         NAS AI 项目管理工具            ${NC}"
+    echo -e "${BLUE}=========================================${NC}"
+    echo -e "${GREEN}1. ${YELLOW}启动服务${NC}"
+    echo -e "${GREEN}2. ${YELLOW}停止服务${NC}"
+    echo -e "${GREEN}3. ${YELLOW}重启服务${NC}"
+    echo -e "${GREEN}4. ${YELLOW}查看状态${NC}"
+    echo -e "${GREEN}5. ${YELLOW}查看日志${NC}"
+    echo -e "${GREEN}6. ${YELLOW}构建前端${NC}"
+    echo -e "${GREEN}7. ${YELLOW}系统更新${NC}"
+    echo -e "${GREEN}8. ${YELLOW}退出${NC}"
+    echo -e "${BLUE}=========================================${NC}"
+}
+
+# 命令行参数处理
+case "$1" in
+    start)
+        start_server
+        exit 0
+        ;;
+    stop)
+        stop_server
+        exit 0
+        ;;
+    restart)
+        restart_server
+        exit 0
+        ;;
+    status)
+        status_server
+        exit 0
+        ;;
+    logs)
+        view_logs
+        exit 0
+        ;;
+    build)
+        build_frontend
+        exit 0
+        ;;
+    update)
+        update_system
+        exit 0
+        ;;
+    *)
+        # 交互模式
+        main() {
+            while true; do
+                show_menu
+                echo -e -n "${BLUE}请选择操作 (1-8): ${NC}"
+                read choice
+
+                case $choice in
+                    1)
+                        start_server
+                        ;;
+                    2)
+                        stop_server
+                        ;;
+                    3)
+                        restart_server
+                        ;;
+                    4)
+                        status_server
+                        ;;
+                    5)
+                        view_logs
+                        ;;
+                    6)
+                        build_frontend
+                        ;;
+                    7)
+                        update_system
+                        ;;
+                    8)
+                        echo -e "${GREEN}退出项目管理工具${NC}"
+                        exit 0
+                        ;;
+                    *)
+                        echo -e "${RED}无效选择，请输入 1-8 之间的数字${NC}"
+                        ;;
+                esac
+            done
+        }
+        main
+        ;;
+esac
