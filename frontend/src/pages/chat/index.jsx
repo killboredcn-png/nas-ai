@@ -35,14 +35,20 @@ function Chat() {
 
   // 流式响应状态
   const [isStreaming, setIsStreaming] = useState(false)
-  
+
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
   const streamingMessageRef = useRef(null)
   const streamStartTimeRef = useRef(null)
   const toolCallsRef = useRef({})  // 存储工具调用信息
+  const activeModelRef = useRef(null)  // 保存 activeModel 的最新值，避免闭包问题
 
-  // 同步更新 messagesRef 和 activeSessionRef
+  // 同步更新 activeModelRef
+  useEffect(() => {
+    activeModelRef.current = activeModel
+  }, [activeModel])
+
+  // 同步更新 messagesRef
   useEffect(() => {
     messagesRef.current = messages
   }, [messages])
@@ -75,11 +81,29 @@ function Chat() {
         const currentSessionId = activeSessionRef.current?.id
         if (!currentSessionId) {
           console.log('[WebSocket] 检测到新会话 ID，更新 activeSession:', data.session_id)
-          setActiveSession({ id: data.session_id, model_id: activeModel?.id })
+          const newSession = { id: data.session_id, model_id: activeModelRef.current?.id }
+          setActiveSession(newSession)
+          // 通知 Dashboard 同步 activeSession 状态，确保历史会话列表高亮正确
+          window.dispatchEvent(new CustomEvent('switchChatModel', {
+            detail: {
+              model: activeModelRef.current,
+              session: newSession,
+              messages: messagesRef.current
+            }
+          }))
         } else if (currentSessionId !== data.session_id) {
           // 如果 session_id 发生变化，也更新（切换会话的情况）
           console.log('[WebSocket] 检测到会话切换，更新 activeSession:', data.session_id)
-          setActiveSession({ id: data.session_id, model_id: activeModel?.id })
+          const newSession = { id: data.session_id, model_id: activeModelRef.current?.id }
+          setActiveSession(newSession)
+          // 通知 Dashboard 同步 activeSession 状态
+          window.dispatchEvent(new CustomEvent('switchChatModel', {
+            detail: {
+              model: activeModelRef.current,
+              session: newSession,
+              messages: messagesRef.current
+            }
+          }))
         }
       }
     }
@@ -415,7 +439,24 @@ function Chat() {
       const active = data.models?.find(m => m.is_active)
       if (active) {
         setActiveModel(active)
-        fetchMessages(active.id)
+        const messagesData = await chatAPI.getMessages(active.id)
+        const messages = messagesData.messages || []
+        setMessages(messages)
+
+        // 如果有消息，获取对应的会话并通知 Dashboard 更新 activeSession
+        if (messages.length > 0 && messages[0].session_id) {
+          // 查找会话列表中对应该会话的项
+          const sessionId = messages[0].session_id
+          setActiveSession({ id: sessionId, model_id: active.id })
+          // 通知 Dashboard 同步 activeSession 状态
+          window.dispatchEvent(new CustomEvent('switchChatModel', {
+            detail: {
+              model: active,
+              session: { id: sessionId, model_id: active.id },
+              messages: messages
+            }
+          }))
+        }
       }
     } catch (err) {
       console.error('获取模型列表失败:', err)
@@ -471,7 +512,12 @@ function Chat() {
     const handleNewChatEvent = (event) => {
       const { session } = event.detail || {}
       console.log('[Chat] 收到 newChat 事件:', { session, sessionId: session?.id })
-      handleNewChat(session)
+      // 从 Dashboard 来的新会话事件，直接执行，不检查当前会话是否有内容
+      setActiveSession(session || null)
+      setMessages([])
+      setIsStreaming(false)
+      streamingMessageRef.current = null
+      toolCallsRef.current = {}
     }
 
     window.addEventListener('switchChatModel', handleSwitchModel)
@@ -482,6 +528,17 @@ function Chat() {
       window.removeEventListener('newChat', handleNewChatEvent)
     }
   }, [fetchActiveModel])
+
+  // 当路由变化到聊天页面时，重新获取模型和会话信息，确保历史会话列表同步
+  useEffect(() => {
+    // 只在已经有活跃会话时跳过，避免重复获取
+    if (activeSession) {
+      console.log('[Chat] 已有活跃会话，跳过重新获取')
+      return
+    }
+    console.log('[Chat] 路由变化，重新获取模型和会话信息')
+    fetchActiveModel()
+  }, [location.pathname])
 
   useEffect(() => {
     scrollToBottom()
@@ -640,6 +697,18 @@ function Chat() {
     toolCallsRef.current = {}
   }
 
+  // 处理点击"新对话"按钮，检查当前会话是否有内容
+  const handleNewChatButtonClick = () => {
+    // 如果当前会话没有内容，不执行任何操作，避免创建多余的空会话
+    // 判断条件：已经有活跃会话 且 消息列表为空，说明刚创建的新会话还没有内容
+    if (activeSession && messages.length === 0) {
+      console.log('[Chat] 当前会话无内容，跳过新会话操作')
+      message.info('当前会话暂无内容，请先发送消息或点击"新对话"按钮前的对话')
+      return
+    }
+    handleNewChat(null)
+  }
+
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !isComposing) {
       e.preventDefault()
@@ -780,10 +849,10 @@ function Chat() {
 
       <div className="input-area">
         <div className="input-header">
-          <Button 
+          <Button
             className="new-chat-btn"
             icon={<EditOutlined />}
-            onClick={handleNewChat}
+            onClick={handleNewChatButtonClick}
           >
             新对话
           </Button>

@@ -133,22 +133,38 @@ function Dashboard({ user, onLogout }) {
     }
   }, [])
 
+  // 监听切换会话事件，同步更新 Dashboard 的 activeSession 状态
+  useEffect(() => {
+    const handleSwitchSession = (event) => {
+      const { session } = event.detail
+      if (session) {
+        setActiveSession(session)
+      }
+    }
+
+    window.addEventListener('switchChatModel', handleSwitchSession)
+
+    return () => {
+      window.removeEventListener('switchChatModel', handleSwitchSession)
+    }
+  }, [])
+
   const handleSelectSession = async (sessionId) => {
     try {
       console.log('Selecting session:', sessionId)
       const data = await chatAPI.getSessionMessages(sessionId)
       const session = data.session
       const messages = data.messages || []
-      
+
       setActiveSession(session)
       setActiveModel(models.find(m => m.id === session.model_id))
-      
+
       // 导航到聊天页面
       navigate('/chat')
-      
-      // 通知聊天页面加载会话
+
+      // 通知聊天页面加载会话，同时通知 Dashboard 同步 activeSession 状态
       window.dispatchEvent(new CustomEvent('switchChatModel', {
-        detail: { 
+        detail: {
           model: models.find(m => m.id === session.model_id),
           session: session,
           messages: messages

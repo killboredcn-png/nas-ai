@@ -101,11 +101,13 @@ def _handle_chat_message(data: Dict[str, Any]):
     try:
         # 创建或获取会话
         if not session_id:
-            chat_session = ChatSession(model_id=model_id)
+            # 使用用户消息的前 50 个字作为初始标题
+            initial_title = message[:50] if message else None
+            chat_session = ChatSession(model_id=model_id, title=initial_title)
             db.session.add(chat_session)
             db.session.commit()
             session_id = chat_session.id
-            logger.info(f"创建新会话：{session_id}")
+            logger.info(f"创建新会话：{session_id}, 初始标题：{initial_title}")
         else:
             chat_session = ChatSession.query.get(session_id)
             if not chat_session:
@@ -631,6 +633,10 @@ def _handle_tool_result(data: Dict[str, Any]):
                     chat_session = ChatSession.query.get(session_id)
                     if chat_session:
                         chat_session.updated_at = datetime.now(timezone.utc)
+                        # 如果还没有标题（这种情况不应该发生，但为了安全保留）
+                        if not chat_session.title and message:
+                            # 使用用户消息生成标题（前 50 个字）
+                            chat_session.title = message[:50]
                     db.session.commit()
 
                     logger.info(f"AI 响应已保存 - 会话：{session_id}, 消息 ID: {ai_msg.id}")
