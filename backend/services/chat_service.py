@@ -608,6 +608,16 @@ def chat_stream_advanced(
             iteration += 1
             logger.info(f"开始第 {iteration} 轮对话")
             
+            # 第二轮及以后需发送 response:start(is_continuation=True)，否则前端收不到“继续响应”标记导致展示/状态错乱
+            if iteration > 1:
+                yield {
+                    'type': 'start',
+                    'session_id': session_id,
+                    'model': model.name,
+                    'message_id': None,
+                    'is_continuation': True
+                }
+            
             # 构建当前消息列表
             messages = system_messages + history_messages
             
@@ -747,19 +757,16 @@ def chat_stream_advanced(
                 time.sleep(0.15)  # 150ms 延迟，确保顺序
             
             # 首先发送所有工具调用事件（不执行），让前端按顺序渲染
+            # 不要在此处遇到 user_confirm/ask_user 就 return，否则同轮的非交互工具不会被执行，且 API 会缺 tool 结果
             for tool_call in tool_calls:
                 tool_name = tool_call.get('function', {}).get('name', '')
                 tool_args_str = tool_call.get('function', {}).get('arguments', '{}')
                 call_id = tool_call.get('id', '')
-                
                 try:
                     tool_args = json.loads(tool_args_str) if tool_args_str else {}
                 except json.JSONDecodeError:
                     tool_args = {}
-                
                 logger.info(f"发送工具调用事件 - 工具：{tool_name}, 参数：{tool_args}")
-                
-                # 发送工具调用事件
                 yield {
                     'type': 'tool_call',
                     'call_id': call_id,
@@ -767,52 +774,27 @@ def chat_stream_advanced(
                     'arguments': tool_args,
                     'session_id': session_id
                 }
-                
-                # 对于 user_confirm 和 ask_user 工具，不自动执行
-                if tool_name in ['user_confirm', 'ask_user']:
-                    logger.info(f"{tool_name} 工具，等待前端返回用户交互结果")
-                    
-                    # 保存工具调用前的 AI 响应到数据库（如果有的话）
-                    if full_response:
-                        pre_tool_msg = _save_message(
-                            session_id=session_id,
-                            model_id=model_id,
-                            role='assistant',
-                            content=full_response
-                        )
-                        logger.info(f"AI 工具调用前的响应已保存 - 会话：{session_id}, 消息 ID: {pre_tool_msg.id}")
-                    
-                    # 保存工具调用记录到历史消息（用于 AI 对话上下文）
-                    tool_call_record = {
-                        'role': 'assistant',
-                        'content': full_response if full_response else None,
-                        'tool_calls': tool_calls
-                    }
-                    history_messages.append(tool_call_record)
-                    
-                    # 等待前端返回结果，这里先返回，由 WebSocket 的 _handle_tool_result 继续处理
-                    return
             
             # 所有工具调用事件都已发送，等待前端渲染完成
             time.sleep(0.1)  # 100ms 等待前端渲染
             
-            # 然后执行非交互式工具
+            # 然后执行非交互式工具（按 call_id 去重，避免同一工具被重复执行）
             executed_tool_results = []
+            executed_call_ids = set()
             for tool_call in tool_calls:
+                call_id = tool_call.get('id', '')
+                if call_id in executed_call_ids:
+                    logger.warning(f"跳过重复工具调用 - call_id: {call_id}")
+                    continue
+                executed_call_ids.add(call_id)
                 tool_name = tool_call.get('function', {}).get('name', '')
                 tool_args_str = tool_call.get('function', {}).get('arguments', '{}')
-                call_id = tool_call.get('id', '')
-                
                 try:
                     tool_args = json.loads(tool_args_str) if tool_args_str else {}
                 except json.JSONDecodeError:
                     tool_args = {}
-                
-                # 跳过 user_confirm 和 ask_user 工具（已经返回了）
                 if tool_name in ['user_confirm', 'ask_user']:
                     continue
-                
-                # 执行其他工具
                 success, tool_result = _execute_tool(tool_name, tool_args)
                 
                 logger.info(f"工具执行完成 - 工具：{tool_name}, 成功：{success}")
@@ -885,6 +867,15 @@ def chat_stream_advanced(
                         success=tool_result_item['success']
                     )
                     logger.info(f"工具调用结果已保存 - 会话：{session_id}, 工具：{tool_result_item['tool_name']}")
+            
+            # 若本轮含有 user_confirm/ask_user，需等待前端返回结果后再继续，此处先 return
+            has_interactive = any(
+                t.get('function', {}).get('name') in ['user_confirm', 'ask_user']
+                for t in tool_calls
+            )
+            if has_interactive:
+                logger.info("存在需用户交互的工具，等待前端返回结果后由 _handle_tool_result 继续")
+                return
             
             # 更新 full_response 为工具执行后的响应（如果有的话）
             if full_response:

@@ -128,6 +128,7 @@ def _handle_chat_message(data: Dict[str, Any]):
         # 用于存储工具调用信息，以便在收到结果后继续对话
         pending_tool_calls = {}
         ai_tool_calls = []
+        tool_results_from_backend = {}  # 后端已执行工具的结果，与前端稍后提交的合并后供 _handle_tool_result 用
         
         # Sequence 计数器，用于保证消息顺序
         sequence_counter = [0]  # 使用列表以便在嵌套函数中修改
@@ -211,10 +212,18 @@ def _handle_chat_message(data: Dict[str, Any]):
                 }, sequence_counter)
             
             elif event_type == 'tool_result':
-                # 后端自动执行工具的结果（兼容模式）
+                # 后端自动执行工具的结果：发给前端并计入本地 tool_results，从 pending 中移除，以便仅剩需前端交互的
+                call_id = event.get('call_id')
                 logger.info(f"收到 tool_result 事件 - 会话：{session_id}, 工具：{event.get('tool_name')}, 成功：{event.get('success')}")
+                tool_results_from_backend[call_id] = {
+                    'tool_name': event.get('tool_name'),
+                    'result': event.get('result'),
+                    'success': event.get('success')
+                }
+                if call_id in pending_tool_calls:
+                    del pending_tool_calls[call_id]
                 _emit_with_sequence('tool:executed', {
-                    'call_id': event.get('call_id'),
+                    'call_id': call_id,
                     'tool_name': event.get('tool_name'),
                     'result': event.get('result'),
                     'success': event.get('success'),
@@ -228,14 +237,15 @@ def _handle_chat_message(data: Dict[str, Any]):
                     'session_id': session_id
                 }, sequence_counter)
 
-        # 存储上下文信息用于后续工具结果处理
-        if pending_tool_calls:
+        # 存储上下文信息用于后续工具结果处理（pending 仅含需前端交互的；后端已执行的写入 tool_results）
+        if pending_tool_calls or tool_results_from_backend:
             ACTIVE_CONNECTIONS[sid]['pending_tool_calls'] = pending_tool_calls
             ACTIVE_CONNECTIONS[sid]['ai_tool_calls'] = ai_tool_calls
             ACTIVE_CONNECTIONS[sid]['chat_context'] = {
                 'model_id': model_id,
                 'session_id': session_id
             }
+            ACTIVE_CONNECTIONS[sid]['tool_results'] = tool_results_from_backend
 
     except Exception as e:
         logger.error(f"处理消息时出错 - 会话：{session_id}, 错误：{str(e)}", exc_info=True)
@@ -283,6 +293,13 @@ def _handle_tool_result(data: Dict[str, Any]):
             emit('error', {'message': '无法确定会话 ID', 'session_id': frontend_session_id})
             return
 
+        # 防止同一工具结果被重复处理（避免重复执行、对话错乱）
+        if 'tool_results' not in ACTIVE_CONNECTIONS[sid]:
+            ACTIVE_CONNECTIONS[sid]['tool_results'] = {}
+        if call_id in ACTIVE_CONNECTIONS[sid]['tool_results']:
+            logger.warning(f"工具结果已处理过，跳过重复 - 调用 ID: {call_id}, 会话：{session_id}")
+            return
+
         # 从待处理列表中移除已完成的工具调用
         if call_id in pending_tool_calls:
             del pending_tool_calls[call_id]
@@ -292,8 +309,6 @@ def _handle_tool_result(data: Dict[str, Any]):
             logger.warning(f"未找到待处理的工具调用 - 调用 ID: {call_id}, 前端传递会话：{frontend_session_id}, 当前使用会话：{session_id}")
 
         # 保存工具结果到临时存储（用于构建消息）
-        if 'tool_results' not in ACTIVE_CONNECTIONS[sid]:
-            ACTIVE_CONNECTIONS[sid]['tool_results'] = {}
         ACTIVE_CONNECTIONS[sid]['tool_results'][call_id] = {
             'tool_name': tool_name,
             'result': result,
@@ -305,21 +320,19 @@ def _handle_tool_result(data: Dict[str, Any]):
         if not pending_tool_calls:
             logger.info(f"所有工具调用完成，继续 AI 对话 - 会话：{session_id}, 工具结果数：{len(ACTIVE_CONNECTIONS[sid].get('tool_results', {}))}")
 
-            # 保存工具调用结果到数据库
+            # 只把「当前请求」对应的工具结果写入 DB，避免与 chat_service 已保存的重复，造成刷新后同一条工具多次渲染
             model = AIModel.query.get(model_id)
             if not model:
                 emit('error', {'message': '模型不存在', 'session_id': session_id})
                 return
-
-            # 保存每个工具的结果
-            tool_results = ACTIVE_CONNECTIONS[sid].get('tool_results', {})
-            for tool_call_id, tool_result_data in tool_results.items():
-                from services.chat_service import _save_tool_call_result
+            from services.chat_service import _save_tool_call_result
+            if call_id in ACTIVE_CONNECTIONS[sid].get('tool_results', {}):
+                tool_result_data = ACTIVE_CONNECTIONS[sid]['tool_results'][call_id]
                 _save_tool_call_result(
                     session_id=session_id,
                     model_id=model_id,
                     tool_name=tool_result_data['tool_name'],
-                    arguments={},  # 参数已经在之前保存
+                    arguments={},
                     result=tool_result_data['result'],
                     success=tool_result_data['success']
                 )
@@ -348,30 +361,61 @@ def _handle_tool_result(data: Dict[str, Any]):
                 limit=20
             )
 
-            # 构建消息列表（包含工具调用和结果）
+            def _is_tool_result_assistant(msg):
+                try:
+                    c = msg.get('content') or ''
+                    return msg.get('role') == 'assistant' and isinstance(c, str) and c.strip().startswith('{') and json.loads(c).get('type') == 'tool_call'
+                except Exception:
+                    return False
+            # 去掉所有「工具结果」assistant，避免把 JSON 当正文发给 API；再取最后一条真实 assistant 作为 pre_tool 内容
+            history_messages = [m for m in history_messages if not _is_tool_result_assistant(m)]
+            last_content = ''
+            if history_messages and history_messages[-1].get('role') == 'assistant':
+                last_content = history_messages[-1].get('content') or ''
+                history_messages = history_messages[:-1]
+
+            # 构建消息列表：系统消息 + 历史（不含最后一条 assistant）+ 带 tool_calls 的 assistant + tool 结果
             messages = []
-            
-            # 添加系统消息
             soul_memory = _load_soul_memory()
             if soul_memory:
                 messages.append({
                     'role': 'system',
                     'content': f"# AI 灵魂记忆\n\n{soul_memory}"
                 })
-            
             rules_memory = _load_rules_memory()
             if rules_memory:
                 messages.append({
                     'role': 'system',
                     'content': f"# AI 沟通规则\n\n{rules_memory}"
                 })
-            
             messages.append({
                 'role': 'system',
                 'content': _get_system_context()
             })
-            
+
             messages.extend(history_messages)
+
+            # 按 OpenAI 格式：assistant 消息带 tool_calls，随后每条 tool 结果对应一个 role=tool
+            tool_results = ACTIVE_CONNECTIONS[sid].get('tool_results', {})
+            assistant_with_tools = {
+                'role': 'assistant',
+                'content': last_content or None,
+                'tool_calls': [
+                    {'id': tc['id'], 'type': 'function', 'function': tc['function']}
+                    for tc in ai_tool_calls
+                ]
+            }
+            tool_messages = []
+            for tc in ai_tool_calls:
+                cid = tc.get('id')
+                if cid and cid in tool_results:
+                    tool_messages.append({
+                        'role': 'tool',
+                        'tool_call_id': cid,
+                        'content': json.dumps(tool_results[cid]['result'], ensure_ascii=False)
+                    })
+            messages.append(assistant_with_tools)
+            messages.extend(tool_messages)
 
             # 调用 AI 模型处理工具结果
             api_base = model.api_base or 'https://api.openai.com/v1'
@@ -411,7 +455,7 @@ def _handle_tool_result(data: Dict[str, Any]):
                 payload['tools'] = tools_schema
                 payload['tool_choice'] = 'auto'
 
-            logger.info(f"发送工具结果给 AI - 会话：{session_id}")
+            logger.info(f"发送工具结果给 AI - 会话：{session_id}, tool_calls 数：{len(ai_tool_calls)}, tool_results 数：{len(ACTIVE_CONNECTIONS[sid].get('tool_results', {}))}")
 
             # 发送流式请求
             response = requests.post(
@@ -426,16 +470,18 @@ def _handle_tool_result(data: Dict[str, Any]):
                 # Sequence 计数器，用于保证消息顺序
                 sequence_counter = [0]
                 
-                # 发送响应开始事件
+                # 发送响应开始事件（工具结果后的继续响应，前端据此不新建消息）
                 _emit_with_sequence('response:start', {
                     'session_id': session_id,
-                    'model': model_id
+                    'model': model_id,
+                    'is_continuation': True
                 }, sequence_counter)
                 
                 full_response = ""
                 chunk_count = 0
                 has_more_tool_calls = False
-                
+                stream_new_tool_calls = []
+                emitted_stream_call_ids = set()
                 logger.info(f"开始处理 AI 流式响应 - 会话：{session_id}")
 
                 for line in response.iter_lines():
@@ -463,55 +509,50 @@ def _handle_tool_result(data: Dict[str, Any]):
                             delta = choices[0].get('delta', {})
                             content = delta.get('content', '')
                             
-                            # 记录详细的调试信息
                             logger.debug(f"AI 响应 chunk - 会话：{session_id}, content: {content[:50] if content else 'None'}, tool_calls: {delta.get('tool_calls')}")
                             
-                            # 检测是否有新的工具调用
                             if 'tool_calls' in delta and delta['tool_calls']:
                                 has_more_tool_calls = True
                                 logger.info(f"检测到 AI 二次工具调用 - 会话：{session_id}, 工具数：{len(delta['tool_calls'])}")
+                                for tc in delta['tool_calls']:
+                                    index = tc.get('index')
+                                    if index is not None:
+                                        if len(stream_new_tool_calls) <= index:
+                                            stream_new_tool_calls.append({
+                                                'id': '',
+                                                'type': 'function',
+                                                'function': {'name': '', 'arguments': ''}
+                                            })
+                                        if tc.get('id'):
+                                            stream_new_tool_calls[index]['id'] = tc['id']
+                                        if tc.get('function', {}).get('name'):
+                                            stream_new_tool_calls[index]['function']['name'] = tc['function']['name']
+                                        if tc.get('function', {}).get('arguments'):
+                                            stream_new_tool_calls[index]['function']['arguments'] += tc['function']['arguments']
                                 
-                                # 处理二次工具调用（与 _handle_chat_message 相同的逻辑）
-                                for tool_call in delta['tool_calls']:
+                                for tool_call in stream_new_tool_calls:
                                     call_id = tool_call.get('id')
                                     tool_name = tool_call.get('function', {}).get('name', '')
                                     tool_args_str = tool_call.get('function', {}).get('arguments', '{}')
-                                    
+                                    if not call_id or not tool_name or call_id in emitted_stream_call_ids:
+                                        continue
+                                    emitted_stream_call_ids.add(call_id)
                                     try:
                                         tool_args = json.loads(tool_args_str) if tool_args_str else {}
                                     except json.JSONDecodeError:
                                         tool_args = {}
-                                    
-                                    # 保存到待处理列表
                                     pending_tool_calls[call_id] = {
                                         'call_id': call_id,
                                         'tool_name': tool_name,
                                         'arguments': tool_args
                                     }
-                                    ai_tool_calls.append({
-                                        'id': call_id,
-                                        'function': {
-                                            'name': tool_name,
-                                            'arguments': tool_args_str
-                                        }
-                                    })
-                                    
-                                    # 发送工具调用事件给前端
-                                    logger.info(f"AI 再次请求调用工具 - 会话：{session_id}, 工具：{tool_name}")
                                     _emit_with_sequence('tool:call', {
                                         'call_id': call_id,
                                         'tool_name': tool_name,
                                         'arguments': tool_args,
                                         'session_id': session_id
                                     }, sequence_counter)
-                                    
-                                    # 对于 user_confirm 和 ask_user 工具，需要等待前端返回
-                                    if tool_name in ['user_confirm', 'ask_user']:
-                                        logger.info(f"{tool_name} 工具，等待前端返回用户交互结果")
-                                        # 更新上下文，等待下一次 tool:result
-                                        ACTIVE_CONNECTIONS[sid]['pending_tool_calls'] = pending_tool_calls
-                                        ACTIVE_CONNECTIONS[sid]['ai_tool_calls'] = ai_tool_calls
-                                        return  # 提前返回，等待前端结果
+                                continue
 
                             if content:
                                 full_response += content
@@ -527,6 +568,46 @@ def _handle_tool_result(data: Dict[str, Any]):
                             continue
                         except Exception:
                             continue
+
+                # 流结束后若本轮流式中有 user_confirm/ask_user，再保存并挂起（此时 arguments 已收齐，避免下一轮请求格式错误）
+                has_interactive = any(
+                    tc.get('function', {}).get('name') in ['user_confirm', 'ask_user']
+                    for tc in stream_new_tool_calls if tc.get('id') and tc.get('function', {}).get('name')
+                )
+                if has_interactive and stream_new_tool_calls:
+                    logger.info(f"流式结束，存在需用户交互的工具，保存并挂起 - 会话：{session_id}")
+                    if full_response:
+                        ai_msg = ChatMessage(
+                            session_id=session_id,
+                            model_id=model_id,
+                            role='assistant',
+                            content=full_response
+                        )
+                        db.session.add(ai_msg)
+                        chat_session = ChatSession.query.get(session_id)
+                        if chat_session:
+                            chat_session.updated_at = datetime.now(timezone.utc)
+                        db.session.commit()
+                    new_ai_tool_calls = [
+                        {'id': tc['id'], 'function': {'name': tc['function']['name'], 'arguments': tc['function'].get('arguments', '')}}
+                        for tc in stream_new_tool_calls if tc.get('id') and tc.get('function', {}).get('name')
+                    ]
+                    new_pending = {}
+                    for tc in stream_new_tool_calls:
+                        cid = tc.get('id')
+                        if not cid:
+                            continue
+                        name = tc.get('function', {}).get('name', '')
+                        args_str = tc.get('function', {}).get('arguments', '{}')
+                        try:
+                            args = json.loads(args_str) if args_str else {}
+                        except json.JSONDecodeError:
+                            args = {}
+                        new_pending[cid] = {'call_id': cid, 'tool_name': name, 'arguments': args}
+                    ACTIVE_CONNECTIONS[sid]['pending_tool_calls'] = new_pending
+                    ACTIVE_CONNECTIONS[sid]['ai_tool_calls'] = new_ai_tool_calls
+                    ACTIVE_CONNECTIONS[sid]['tool_results'] = {}
+                    return
 
                 # 保存 AI 响应
                 logger.info(f"AI 流式响应处理完成 - 会话：{session_id}, full_response 长度：{len(full_response)}, has_more_tool_calls: {has_more_tool_calls}, pending_tool_calls: {len(pending_tool_calls)}")
@@ -579,8 +660,10 @@ def _handle_tool_result(data: Dict[str, Any]):
                     error_msg = error_data.get('error', {}).get('message', '未知错误')
                 except Exception:
                     error_msg = f'HTTP {response.status_code}'
-
-                logger.error(f"AI 处理工具结果失败 - 会话：{session_id}, HTTP 状态：{response.status_code}, 错误：{error_msg}")
+                logger.error(
+                    f"AI 处理工具结果失败 - 会话：{session_id}, HTTP：{response.status_code}, 错误：{error_msg}, "
+                    f"tool_calls：{len(ai_tool_calls)}, tool_results：{len(ACTIVE_CONNECTIONS[sid].get('tool_results', {}))}"
+                )
                 emit('error', {'message': f'AI 处理失败：{error_msg}', 'session_id': session_id})
 
     except Exception as e:

@@ -179,10 +179,10 @@ function Dashboard({ user, onLogout }) {
 
       setActiveSession(session)
 
-      // 导航到聊天页面
-      navigate('/chat')
+      // 通过路由 state 传递新会话，避免 Chat 未挂载时漏收 newChat 事件导致会话错乱
+      navigate('/chat', { state: { newSession: session } })
 
-      // 通知聊天页面开始新会话
+      // 通知聊天页面开始新会话（兼容已挂载场景）
       window.dispatchEvent(new CustomEvent('newChat', {
         detail: { session: session }
       }))

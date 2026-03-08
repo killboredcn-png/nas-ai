@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Button, message } from 'antd'
 import {
   SendOutlined,
@@ -19,6 +20,8 @@ import { wsService } from '../../utils/websocket'
 import ConnectionStatus from '../../components/ConnectionStatus'
 
 function Chat() {
+  const location = useLocation()
+  const navigate = useNavigate()
   const [activeModel, setActiveModel] = useState(null)
   const [activeSession, setActiveSession] = useState(null)
   const [messages, setMessages] = useState([])
@@ -423,6 +426,19 @@ function Chat() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }
 
+  // 从路由 state 恢复新会话（解决 Dashboard 新对话后 navigate 先于 Chat 挂载导致漏收 newChat 的问题）
+  useEffect(() => {
+    const state = location.state
+    if (state?.newSession) {
+      console.log('[Chat] 从路由 state 恢复新会话:', state.newSession?.id)
+      setActiveSession(state.newSession)
+      setMessages([])
+      toolCallsRef.current = {}
+      // 清除 state 避免刷新或返回时重复应用
+      navigate(location.pathname, { replace: true, state: {} })
+    }
+  }, [location.pathname, location.state, navigate])
+
   useEffect(() => {
     fetchActiveModel()
 
@@ -504,9 +520,10 @@ function Chat() {
     }
     setMessages(prev => [...prev, userMsgObj])
 
-    // 使用 WebSocket 发送
+    // 使用 WebSocket 发送（优先用 ref 避免闭包拿到旧 session_id 导致会话错乱）
+    const sessionIdToSend = activeSessionRef.current?.id ?? activeSession?.id
     try {
-      wsService.sendMessage(activeModel.id, userMsg, activeSession?.id)
+      wsService.sendMessage(activeModel.id, userMsg, sessionIdToSend)
     } catch (err) {
       console.error('WebSocket 发送失败:', err)
       setSending(false)
@@ -553,12 +570,10 @@ function Chat() {
       return newMessages
     })
     
-    // 通过 WebSocket 发送用户确认结果给后端
-    // 注意：用户拒绝也是有效的用户反馈，不是错误，所以 success 始终为 true
-    // 使用当前活跃的 session_id，而不是工具调用时存储的 session_id，避免会话切换导致的问题
+    // 通过 WebSocket 发送用户确认结果给后端（优先用 ref 保证会话隔离）
     try {
-      wsService.sendToolResult(callId, 'user_confirm', result, activeSession?.id || toolCall.session_id, true)
-      console.log('[Chat] 已发送用户确认结果给后端，使用会话 ID:', activeSession?.id || toolCall.session_id)
+      wsService.sendToolResult(callId, 'user_confirm', result, activeSessionRef.current?.id ?? toolCall.session_id, true)
+      console.log('[Chat] 已发送用户确认结果给后端，使用会话 ID:', activeSessionRef.current?.id ?? toolCall.session_id)
     } catch (err) {
       console.error('[Chat] 发送确认结果失败:', err)
       message.error('发送确认结果失败')
@@ -602,11 +617,10 @@ function Chat() {
       return newMessages
     })
     
-    // 通过 WebSocket 发送用户回答结果给后端
-    // 使用当前活跃的 session_id，而不是工具调用时存储的 session_id，避免会话切换导致的问题
+    // 通过 WebSocket 发送用户回答结果给后端（优先用 ref 保证会话隔离）
     try {
-      wsService.sendToolResult(callId, 'ask_user', result, activeSession?.id || toolCall.session_id, true)
-      console.log('[Chat] 已发送用户回答结果给后端，使用会话 ID:', activeSession?.id || toolCall.session_id)
+      wsService.sendToolResult(callId, 'ask_user', result, activeSessionRef.current?.id ?? toolCall.session_id, true)
+      console.log('[Chat] 已发送用户回答结果给后端，使用会话 ID:', activeSessionRef.current?.id ?? toolCall.session_id)
     } catch (err) {
       console.error('[Chat] 发送回答结果失败:', err)
       message.error('发送回答结果失败')
