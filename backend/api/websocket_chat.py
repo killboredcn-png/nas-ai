@@ -300,6 +300,11 @@ def _handle_tool_result(data: Dict[str, Any]):
             logger.warning(f"工具结果已处理过，跳过重复 - 调用 ID: {call_id}, 会话：{session_id}")
             return
 
+        # 从 pending 中取出工具调用参数（包含 user_confirm.message / ask_user.question 等），用于落库与回显
+        tool_arguments = {}
+        if call_id in pending_tool_calls and isinstance(pending_tool_calls[call_id], dict):
+            tool_arguments = pending_tool_calls[call_id].get('arguments') or {}
+
         # 从待处理列表中移除已完成的工具调用
         if call_id in pending_tool_calls:
             del pending_tool_calls[call_id]
@@ -311,6 +316,7 @@ def _handle_tool_result(data: Dict[str, Any]):
         # 保存工具结果到临时存储（用于构建消息）
         ACTIVE_CONNECTIONS[sid]['tool_results'][call_id] = {
             'tool_name': tool_name,
+            'arguments': tool_arguments,
             'result': result,
             'success': success
         }
@@ -332,7 +338,7 @@ def _handle_tool_result(data: Dict[str, Any]):
                     session_id=session_id,
                     model_id=model_id,
                     tool_name=tool_result_data['tool_name'],
-                    arguments={},
+                    arguments=tool_result_data.get('arguments') or {},
                     result=tool_result_data['result'],
                     success=tool_result_data['success']
                 )

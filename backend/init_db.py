@@ -149,16 +149,6 @@ class Tool(db.Model):
                     'required': ['command']
                 }
             },
-            {
-                'name': 'get_current_directory',
-                'description': '获取当前工作目录的路径',
-                'category': 'system',
-                'tool_type': 'general',
-                'parameters': {
-                    'type': 'object',
-                    'properties': {}
-                }
-            },
         ]
 
         for tool_data in system_tools:

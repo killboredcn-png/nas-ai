@@ -233,16 +233,37 @@ def _save_tool_call_result(
         'arguments': arguments,
         'success': success
     }
+
+    # 交互工具：把 AI 的提问内容显式冗余保存一份，方便回看时直接知道“问了什么”
+    if tool_name == 'user_confirm':
+        content['prompt'] = {'message': (arguments or {}).get('message')}
+    elif tool_name == 'ask_user':
+        content['prompt'] = {
+            'question': (arguments or {}).get('question'),
+            'options': (arguments or {}).get('options')
+        }
     
     # 对于 user_confirm 工具，始终保存完整的用户确认结果
     if tool_name == 'user_confirm' and isinstance(result, dict):
-        content['result'] = result
+        # 在 result 中加入 message，方便前端渲染
+        content['result'] = {
+            **result,
+            'message': (arguments or {}).get('message')
+        }
+        content['error'] = None
+    elif tool_name == 'ask_user' and isinstance(result, dict):
+        # 在 result 中加入 question 和 options，方便前端渲染
+        content['result'] = {
+            **result,
+            'question': (arguments or {}).get('question'),
+            'options': (arguments or {}).get('options')
+        }
         content['error'] = None
     else:
         # 其他工具的处理逻辑
         content['result'] = result if success else None
         content['error'] = result.get('error') if not success and isinstance(result, dict) else (result if not success else None)
-    
+
     _save_message(
         session_id=session_id,
         model_id=model_id,

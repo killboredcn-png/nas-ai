@@ -235,7 +235,6 @@ response2 = requests.post(
 |---------|---------|-------------|-----------|---------|
 | 执行 shell 命令 | 38 | ✅ | None | execute_shell_command |
 | 查询时间 | 15 | ✅ | None | get_current_time |
-| 获取当前目录 | 10 | ✅ | None | get_current_directory |
 
 **总计测试：3 次**  
 **成功检测工具调用：3 次（100%）**  

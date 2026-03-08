@@ -544,7 +544,8 @@ function Chat() {
     
     const result = {
       approved,
-      response: approved ? '同意' : '拒绝'
+      response: approved ? '同意' : '拒绝',
+      message: toolCall.arguments?.message
     }
     
     // 更新工具调用状态
@@ -591,7 +592,9 @@ function Chat() {
     
     const result = {
       answer,
-      response: answer
+      response: answer,
+      question: toolCall.arguments?.question,
+      options: toolCall.arguments?.options
     }
     
     // 更新工具调用状态

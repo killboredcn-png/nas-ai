@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(netstat:*)",
+      "Bash(npm run:*)",
+      "Bash(python:*)",
+      "Bash(.venvScriptsactivate:*)",
+      "Bash(source:*)"
+    ]
+  }
+}
