@@ -29,7 +29,13 @@
   align-items: center;
   padding: 12px 16px;
   background: var(--bg-tertiary);
-  border-bottom: 1px solid var(--border-color);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color 0.2s ease;
+}
+
+.tool-call-header:hover {
+  background-color: rgba(24, 144, 255, 0.05);
 }
 
 .tool-call-title {
@@ -39,6 +45,7 @@
   font-size: 14px;
   font-weight: 600;
   color: var(--text-primary);
+  flex: 1;
 }
 
 .tool-call-icon {
@@ -57,6 +64,46 @@
   font-family: monospace;
 }
 
+.tool-call-status-text {
+  font-size: 12px;
+  font-weight: normal;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.05);
+  color: var(--text-secondary);
+}
+
+.tool-call-status-text.calling {
+  background: rgba(24, 144, 255, 0.1);
+  color: #1890ff;
+}
+
+.tool-call-status-text.completed {
+  background: rgba(82, 196, 26, 0.1);
+  color: #52c41a;
+}
+
+.tool-call-status-text.failed {
+  background: rgba(255, 77, 79, 0.1);
+  color: #ff4d4f;
+}
+
+.tool-call-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.expand-icon {
+  font-size: 12px;
+  color: var(--text-tertiary);
+  transition: transform 0.3s ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .tool-call-status-icon {
   font-size: 18px;
 }
@@ -73,6 +120,32 @@
   color: #ff4d4f;
 }
 
+/* Collapse 面板样式 */
+.tool-call-collapse {
+  background: transparent;
+  border: none !important;
+}
+
+.tool-call-collapse .ant-collapse-item {
+  border: none !important;
+}
+
+.tool-call-collapse .ant-collapse-header {
+  display: none !important;
+}
+
+.tool-call-collapse .ant-collapse-content {
+  border: none !important;
+}
+
+.tool-call-collapse .ant-collapse-content-box {
+  padding: 0;
+}
+
+.tool-call-panel {
+  background: transparent;
+}
+
 .tool-call-body {
   padding: 16px;
 }
@@ -80,17 +153,19 @@
 .tool-call-status-text {
   font-size: 13px;
   color: var(--text-secondary);
-  margin-bottom: 12px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(24, 144, 255, 0.05);
+  border-radius: 6px;
 }
 
 .tool-call-status-text::before {
   content: '';
   display: inline-block;
-  width: 6px;
-  height: 6px;
+  width: 8px;
+  height: 8px;
   background: #1890ff;
   border-radius: 50%;
   animation: pulse 1.5s ease-in-out infinite;
@@ -218,4 +293,89 @@
 
 [data-theme='dark'] .tool-call-error {
   background: rgba(255, 77, 79, 0.15);
+}
+
+/* User Confirm 特殊样式 */
+.tool-call-display.user-confirm {
+  border-color: #722ed1;
+  box-shadow: 0 0 0 2px rgba(114, 46, 209, 0.1);
+}
+
+.user-confirm-message {
+  padding: 16px;
+  text-align: center;
+}
+
+.confirm-text {
+  font-size: 14px;
+  color: var(--text-primary);
+  margin-bottom: 16px;
+  line-height: 1.6;
+}
+
+.confirm-buttons {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+
+.confirm-buttons .ant-btn {
+  min-width: 100px;
+}
+
+/* Ask User 特殊样式 */
+.tool-call-display.ask-user {
+  border-color: #13c2c2;
+  box-shadow: 0 0 0 2px rgba(19, 194, 194, 0.1);
+}
+
+.ask-user-message {
+  padding: 16px;
+}
+
+.ask-question {
+  font-size: 14px;
+  color: var(--text-primary);
+  margin-bottom: 16px;
+  line-height: 1.6;
+  font-weight: 500;
+}
+
+.ask-options {
+  margin-bottom: 16px;
+}
+
+.options-title {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+
+.option-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.option-buttons .ant-btn {
+  margin-right: 0;
+}
+
+.ask-input {
+  margin-top: 16px;
+}
+
+.input-title {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+}
+
+.ask-input .ant-input-textarea {
+  background: var(--bg-primary);
+  border-color: var(--border-color);
+}
+
+.ask-input .ant-btn {
+  width: 100%;
 }

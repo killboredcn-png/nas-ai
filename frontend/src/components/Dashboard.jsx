@@ -10,9 +10,10 @@ import {
   AppstoreOutlined,
   BulbOutlined,
   CheckSquareOutlined,
-  DeleteOutlined
+  DeleteOutlined,
+  ClearOutlined
 } from '@ant-design/icons'
-import { Button, Dropdown, message } from 'antd'
+import { Button, Dropdown, message, Popconfirm } from 'antd'
 import ThemeToggle from './ThemeToggle'
 import './Dashboard.css'
 import { authAPI, chatAPI, modelsAPI } from '../api'
@@ -38,11 +39,11 @@ const MENU_ITEMS = [
     path: '/knowledge-base'
   },
   {
-    key: 'plugins',
+    key: 'tools',
     icon: <AppstoreOutlined />,
     label: '工具管理',
-    path: '/plugins',
-    disabled: true
+    path: '/tools',
+    disabled: false
   },
   {
     key: 'tasks',
@@ -65,7 +66,7 @@ function Dashboard({ user, onLogout }) {
     const pathname = location.pathname
     if (pathname === '/' || pathname === '/chat' || pathname.includes('/chat')) return 'chat'
     if (pathname.includes('models')) return 'models'
-    if (pathname.includes('plugins')) return 'plugins'
+    if (pathname.includes('tools')) return 'tools'
     if (pathname.includes('knowledge-base')) return 'knowledge-base'
     if (pathname.includes('tasks')) return 'tasks'
     return 'chat'
@@ -132,19 +133,38 @@ function Dashboard({ user, onLogout }) {
     }
   }, [])
 
+  // 监听切换会话事件，同步更新 Dashboard 的 activeSession 状态
+  useEffect(() => {
+    const handleSwitchSession = (event) => {
+      const { session } = event.detail
+      if (session) {
+        setActiveSession(session)
+      }
+    }
+
+    window.addEventListener('switchChatModel', handleSwitchSession)
+
+    return () => {
+      window.removeEventListener('switchChatModel', handleSwitchSession)
+    }
+  }, [])
+
   const handleSelectSession = async (sessionId) => {
     try {
       console.log('Selecting session:', sessionId)
       const data = await chatAPI.getSessionMessages(sessionId)
       const session = data.session
       const messages = data.messages || []
-      
+
       setActiveSession(session)
       setActiveModel(models.find(m => m.id === session.model_id))
-      
-      // 通知聊天页面加载会话
+
+      // 导航到聊天页面
+      navigate('/chat')
+
+      // 通知聊天页面加载会话，同时通知 Dashboard 同步 activeSession 状态
       window.dispatchEvent(new CustomEvent('switchChatModel', {
-        detail: { 
+        detail: {
           model: models.find(m => m.id === session.model_id),
           session: session,
           messages: messages
@@ -166,13 +186,23 @@ function Dashboard({ user, onLogout }) {
       // 创建新会话
       const data = await chatAPI.createSession(activeModel.id)
       const session = data.session
+      
+      console.log('[Dashboard] 创建新会话:', {
+        session,
+        sessionId: session?.id,
+        modelId: activeModel.id
+      })
 
       setActiveSession(session)
 
-      // 通知聊天页面开始新会话
+      // 通过路由 state 传递新会话，避免 Chat 未挂载时漏收 newChat 事件导致会话错乱
+      navigate('/chat', { state: { newSession: session } })
+
+      // 通知聊天页面开始新会话（兼容已挂载场景）
       window.dispatchEvent(new CustomEvent('newChat', {
         detail: { session: session }
       }))
+      console.log('[Dashboard] 已发送 newChat 事件，会话 ID:', session?.id)
       message.success('新会话已创建')
       fetchSessions()
     } catch (err) {
@@ -197,6 +227,27 @@ function Dashboard({ user, onLogout }) {
     } catch (err) {
       console.error('删除会话失败:', err)
       message.error('删除失败，请重试')
+    }
+  }
+
+  const handleClearAllSessions = async () => {
+    if (sessions.length === 0) {
+      message.info('暂无历史会话')
+      return
+    }
+    
+    try {
+      await chatAPI.clearAllSessions()
+      message.success('已清空所有历史会话')
+      setSessions([])
+      setActiveSession(null)
+      // 通知聊天页面清空会话
+      window.dispatchEvent(new CustomEvent('newChat', {
+        detail: { session: null }
+      }))
+    } catch (err) {
+      console.error('清空会话失败:', err)
+      message.error('清空失败，请重试')
     }
   }
 
@@ -252,13 +303,21 @@ function Dashboard({ user, onLogout }) {
           <div className="chat-history-section">
             <div className="chat-history-header">
               <span>历史会话</span>
-              <Button
-                type="text"
-                icon={<EditOutlined />}
-                size="small"
-                onClick={handleNewChat}
-                title="新会话"
-              />
+              <Popconfirm
+                title="清空历史会话"
+                description={`确定要清空所有历史会话吗？共有 ${sessions.length} 个会话，此操作不可恢复。`}
+                onConfirm={handleClearAllSessions}
+                okText="确定"
+                cancelText="取消"
+                okButtonProps={{ danger: true }}
+              >
+                <Button
+                  type="text"
+                  icon={<ClearOutlined />}
+                  size="small"
+                  title="清空历史会话"
+                />
+              </Popconfirm>
             </div>
             <div className="chat-history-list">
               {sessions.length === 0 ? (

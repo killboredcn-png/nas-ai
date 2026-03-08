@@ -10,7 +10,7 @@ from config import Config
 from utils.decorators import login_required
 from utils.logger import info
 
-auth_bp = Blueprint('auth', __name__)
+auth_bp = Blueprint('auth', __name__, url_prefix='/api/auth')
 
 
 @auth_bp.route('/login', methods=['POST'])
@@ -47,6 +47,7 @@ def login():
             'user': {
                 'id': user.id,
                 'username': user.username,
+                'avatar_url': user.avatar_url,
                 'is_admin': user.is_admin
             }
         }), 200
@@ -70,7 +71,7 @@ def logout():
     return jsonify({'message': '登出成功'}), 200
 
 
-@auth_bp.route('/check', methods=['GET'])
+@auth_bp.route('/check', methods=['GET', 'OPTIONS'])
 def check_auth():
     """
     检查登录状态
@@ -78,6 +79,10 @@ def check_auth():
     Returns:
         返回当前用户认证状态
     """
+    if request.method == 'OPTIONS':
+        # 处理 OPTIONS 预检请求，返回正确的 CORS 头
+        return {}, 200
+    
     if 'user_id' in session:
         user = User.query.get(session['user_id'])
         if user:
@@ -86,6 +91,7 @@ def check_auth():
                 'user': {
                     'id': user.id,
                     'username': user.username,
+                    'avatar_url': user.avatar_url,
                     'is_admin': user.is_admin
                 }
             }), 200

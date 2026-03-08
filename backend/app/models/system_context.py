@@ -42,28 +42,6 @@ class SystemContext(db.Model):
 
     @classmethod
     def init_default_contexts(cls):
-        """初始化默认系统上下文"""
-        defaults = [
-            {'name': 'NAS 型号', 'value': ''},
-            {'name': '下载目录', 'value': '/volume1/downloads'},
-            {'name': '媒体文件目录', 'value': '/volume1/media'},
-            {'name': '备份文件目录', 'value': '/volume1/backups'},
-            {'name': 'Docker 启用', 'value': 'true'},
-            {'name': '首选语言', 'value': 'zh-CN'},
-            {'name': '时区', 'value': 'Asia/Shanghai'},
-        ]
+        """初始化默认系统上下文（不再初始化数据）"""
+        pass
 
-        # 检查表是否存在
-        try:
-            cls.query.first()
-        except Exception:
-            # 表不存在，直接返回
-            return
-
-        for item in defaults:
-            existing = cls.query.filter_by(name=item['name']).first()
-            if not existing:
-                context = cls(**item)
-                db.session.add(context)
-
-        db.session.commit()

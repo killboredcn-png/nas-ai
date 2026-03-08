@@ -1,4 +1,5 @@
-const API_BASE = 'http://localhost:18123/api'
+// 使用相对路径，通过 Vite 代理访问后端
+const API_BASE = '/api'
 
 /**
  * 通用请求处理函数
@@ -138,46 +139,30 @@ export const chatAPI = {
   getMessages: (modelId) => request(`${API_BASE}/chat/${modelId}`),
 
   /**
-   * 发送消息 (HTTP 方式，备用)
-   * @param {number} modelId - 模型 ID
-   * @param {string} message - 消息内容
-   * @param {number} sessionId - 会话 ID（可选）
-   */
-  send: (modelId, message, sessionId = null) =>
-    request(`${API_BASE}/chat/${modelId}`, {
-      method: 'POST',
-      body: JSON.stringify({ message, session_id: sessionId }),
-    }),
-
-  /**
    * 删除会话
    * @param {number} sessionId - 会话 ID
    */
   deleteSession: (sessionId) =>
     request(`${API_BASE}/chat/session/${sessionId}`, { method: 'DELETE' }),
+
+  /**
+   * 清空所有历史会话
+   */
+  clearAllSessions: () =>
+    request(`${API_BASE}/chat/sessions`, { method: 'DELETE' }),
 }
 
 /**
- * 工具相关 API
+ * 工具管理相关 API
  */
 export const toolsAPI = {
   /**
-   * 获取当前时间
+   * 获取工具列表
    */
-  getCurrentTime: (format) =>
-    request(`${API_BASE}/tools/get_current_time`, {
-      method: 'POST',
-      body: JSON.stringify({ format }),
-    }),
-
-  /**
-   * 列举目录
-   * @param {string} path - 目录路径
-   * @param {boolean} includeHidden - 是否包含隐藏文件
-   */
-  listDirectory: (path, includeHidden = false) =>
-    request(`${API_BASE}/tools/list_directory`, {
-      method: 'POST',
-      body: JSON.stringify({ path, include_hidden: includeHidden }),
-    }),
+  getAll: () => request(`${API_BASE}/tools`),
 }
+
+// 导出便捷函数
+export const getTools = toolsAPI.getAll;
+
+

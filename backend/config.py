@@ -51,8 +51,8 @@ class Config:
         ADMIN_PASSWORD = 'admin123'  # 仅在未设置时使用默认值
     
     # SocketIO 配置
-    SOCKETIO_CORS_ORIGINS = os.environ.get('SOCKETIO_CORS_ORIGINS', 
-        'http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173,http://127.0.0.1:3000').split(',')
+    SOCKETIO_CORS_ORIGINS = os.environ.get('SOCKETIO_CORS_ORIGINS',
+        'http://localhost:18123,http://127.0.0.1:18123,http://localhost:5173,http://localhost:3000,http://127.0.0.1:5173,http://127.0.0.1:3000').split(',')
     
     # 服务配置
     HOST = os.environ.get('HOST', '0.0.0.0')

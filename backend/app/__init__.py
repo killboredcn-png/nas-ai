@@ -1,7 +1,8 @@
 """
 Flask 应用工厂模块
 """
-from flask import Flask
+import os
+from flask import Flask, send_from_directory
 from flask_cors import CORS
 
 from api import test
@@ -9,7 +10,6 @@ from api.auth import auth_bp
 from api.models import models_bp
 from api.chat import chat_bp
 from api.knowledge import knowledge_bp
-from api.tools import tools_bp
 
 from config import Config
 from app.models.base import db
@@ -28,11 +28,33 @@ def create_app() -> Flask:
     Returns:
         配置好的 Flask 应用实例
     """
-    app = Flask(__name__)
+    # 前端构建目录路径
+    frontend_build_dir = os.path.join(
+        os.path.dirname(os.path.dirname(__file__)),
+        '..',
+        'frontend',
+        'dist'
+    )
+
+    app = Flask(__name__, static_folder=frontend_build_dir, static_url_path='')
     app.config.from_object(Config)
 
     # 初始化 CORS
     CORS(app, supports_credentials=True)
+
+    # 提供前端静态文件服务
+    @app.route('/')
+    def serve_frontend():
+        """提供前端首页"""
+        return send_from_directory(app.static_folder, 'index.html')
+
+    # 捕获所有未匹配的路由，返回前端页面（支持 React Router 的 history 模式）
+    @app.route('/<path:path>')
+    def serve_static(path):
+        """提供前端静态文件或返回首页"""
+        if os.path.exists(os.path.join(app.static_folder, path)):
+            return send_from_directory(app.static_folder, path)
+        return send_from_directory(app.static_folder, 'index.html')
 
     # 初始化数据库
     db.init_app(app)
@@ -77,10 +99,13 @@ def create_app() -> Flask:
 
     # 注册蓝图
     app.register_blueprint(test.test_bp)
-    app.register_blueprint(auth_bp, url_prefix='/api/auth')
+    app.register_blueprint(auth_bp)
     app.register_blueprint(models_bp, url_prefix='/api')
     app.register_blueprint(chat_bp, url_prefix='/api')
     app.register_blueprint(knowledge_bp, url_prefix='/api')
+    
+    # 导入并注册工具管理蓝图
+    from api.tools import tools_bp
     app.register_blueprint(tools_bp, url_prefix='/api')
 
     return app
