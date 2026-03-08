@@ -29,7 +29,8 @@ import MarkdownRenderer from '../../components/MarkdownRenderer'
 const { Title } = Typography
 const { TextArea } = Input
 
-const API_BASE = 'http://localhost:18123/api'
+// 使用相对路径，自动适配当前访问的后端地址
+const API_BASE = '/api'
 
 // 通用请求函数，自动携带 cookie
 async function request(url, options = {}) {
