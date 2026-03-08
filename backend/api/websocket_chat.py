@@ -435,6 +435,8 @@ def _handle_tool_result(data: Dict[str, Any]):
                 full_response = ""
                 chunk_count = 0
                 has_more_tool_calls = False
+                
+                logger.info(f"开始处理 AI 流式响应 - 会话：{session_id}")
 
                 for line in response.iter_lines():
                     if line:
@@ -461,9 +463,55 @@ def _handle_tool_result(data: Dict[str, Any]):
                             delta = choices[0].get('delta', {})
                             content = delta.get('content', '')
                             
+                            # 记录详细的调试信息
+                            logger.debug(f"AI 响应 chunk - 会话：{session_id}, content: {content[:50] if content else 'None'}, tool_calls: {delta.get('tool_calls')}")
+                            
                             # 检测是否有新的工具调用
                             if 'tool_calls' in delta and delta['tool_calls']:
                                 has_more_tool_calls = True
+                                logger.info(f"检测到 AI 二次工具调用 - 会话：{session_id}, 工具数：{len(delta['tool_calls'])}")
+                                
+                                # 处理二次工具调用（与 _handle_chat_message 相同的逻辑）
+                                for tool_call in delta['tool_calls']:
+                                    call_id = tool_call.get('id')
+                                    tool_name = tool_call.get('function', {}).get('name', '')
+                                    tool_args_str = tool_call.get('function', {}).get('arguments', '{}')
+                                    
+                                    try:
+                                        tool_args = json.loads(tool_args_str) if tool_args_str else {}
+                                    except json.JSONDecodeError:
+                                        tool_args = {}
+                                    
+                                    # 保存到待处理列表
+                                    pending_tool_calls[call_id] = {
+                                        'call_id': call_id,
+                                        'tool_name': tool_name,
+                                        'arguments': tool_args
+                                    }
+                                    ai_tool_calls.append({
+                                        'id': call_id,
+                                        'function': {
+                                            'name': tool_name,
+                                            'arguments': tool_args_str
+                                        }
+                                    })
+                                    
+                                    # 发送工具调用事件给前端
+                                    logger.info(f"AI 再次请求调用工具 - 会话：{session_id}, 工具：{tool_name}")
+                                    _emit_with_sequence('tool:call', {
+                                        'call_id': call_id,
+                                        'tool_name': tool_name,
+                                        'arguments': tool_args,
+                                        'session_id': session_id
+                                    }, sequence_counter)
+                                    
+                                    # 对于 user_confirm 和 ask_user 工具，需要等待前端返回
+                                    if tool_name in ['user_confirm', 'ask_user']:
+                                        logger.info(f"{tool_name} 工具，等待前端返回用户交互结果")
+                                        # 更新上下文，等待下一次 tool:result
+                                        ACTIVE_CONNECTIONS[sid]['pending_tool_calls'] = pending_tool_calls
+                                        ACTIVE_CONNECTIONS[sid]['ai_tool_calls'] = ai_tool_calls
+                                        return  # 提前返回，等待前端结果
 
                             if content:
                                 full_response += content
@@ -481,6 +529,8 @@ def _handle_tool_result(data: Dict[str, Any]):
                             continue
 
                 # 保存 AI 响应
+                logger.info(f"AI 流式响应处理完成 - 会话：{session_id}, full_response 长度：{len(full_response)}, has_more_tool_calls: {has_more_tool_calls}, pending_tool_calls: {len(pending_tool_calls)}")
+                
                 if full_response:
                     ai_msg = ChatMessage(
                         session_id=session_id,
@@ -530,7 +580,7 @@ def _handle_tool_result(data: Dict[str, Any]):
                 except Exception:
                     error_msg = f'HTTP {response.status_code}'
 
-                logger.error(f"AI 处理工具结果失败 - 会话：{session_id}, 错误：{error_msg}")
+                logger.error(f"AI 处理工具结果失败 - 会话：{session_id}, HTTP 状态：{response.status_code}, 错误：{error_msg}")
                 emit('error', {'message': f'AI 处理失败：{error_msg}', 'session_id': session_id})
 
     except Exception as e:

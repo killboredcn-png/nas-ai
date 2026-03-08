@@ -139,18 +139,6 @@ export const chatAPI = {
   getMessages: (modelId) => request(`${API_BASE}/chat/${modelId}`),
 
   /**
-   * 发送消息 (HTTP 方式，备用)
-   * @param {number} modelId - 模型 ID
-   * @param {string} message - 消息内容
-   * @param {number} sessionId - 会话 ID（可选）
-   */
-  send: (modelId, message, sessionId = null) =>
-    request(`${API_BASE}/chat/${modelId}`, {
-      method: 'POST',
-      body: JSON.stringify({ message, session_id: sessionId }),
-    }),
-
-  /**
    * 删除会话
    * @param {number} sessionId - 会话 ID
    */

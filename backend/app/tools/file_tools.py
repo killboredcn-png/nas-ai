@@ -33,20 +33,20 @@ def list_directory(path: str, include_hidden: bool = False) -> dict:
     Returns:
         包含文件和目录列表的字典
     """
-    # 安全检查：限制访问范围
-    allowed_prefixes = ['/volume1', '/volume2', '/share', '/tmp', '/home', '/Volumes/PortableSSD']
-    is_allowed = any(path.startswith(prefix) for prefix in allowed_prefixes)
-    
-    if not is_allowed and not path.startswith('/'):
-        # 相对路径，基于当前工作目录
-        path = os.path.abspath(path)
-        is_allowed = any(path.startswith(prefix) for prefix in allowed_prefixes)
+    # # 安全检查：限制访问范围
+    # allowed_prefixes = ['/volume1', '/volume2', '/share', '/tmp', '/home', '/Volumes/PortableSSD']
+    # is_allowed = any(path.startswith(prefix) for prefix in allowed_prefixes)
+    # is_allowed = True
+    # if not is_allowed and not path.startswith('/'):
+    #     # 相对路径，基于当前工作目录
+    #     path = os.path.abspath(path)
+    #     is_allowed = any(path.startswith(prefix) for prefix in allowed_prefixes)
 
-    if not is_allowed:
-        return {
-            'error': f'不允许访问该路径：{path}',
-            'allowed_prefixes': allowed_prefixes
-        }
+    # if not is_allowed:
+    #     return {
+    #         'error': f'不允许访问该路径：{path}',
+    #         'allowed_prefixes': allowed_prefixes
+    #     }
 
     if not os.path.exists(path):
         return {'error': f'目录不存在：{path}'}

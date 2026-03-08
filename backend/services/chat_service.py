@@ -744,10 +744,9 @@ def chat_stream_advanced(
             import time
             if full_response:
                 logger.info(f"等待 chunk 消息发送完成 - 会话：{session_id}")
-                time.sleep(0.1)  # 100ms 延迟，确保顺序
+                time.sleep(0.15)  # 150ms 延迟，确保顺序
             
-            # 执行工具
-            executed_tool_results = []
+            # 首先发送所有工具调用事件（不执行），让前端按顺序渲染
             for tool_call in tool_calls:
                 tool_name = tool_call.get('function', {}).get('name', '')
                 tool_args_str = tool_call.get('function', {}).get('arguments', '{}')
@@ -758,7 +757,7 @@ def chat_stream_advanced(
                 except json.JSONDecodeError:
                     tool_args = {}
                 
-                logger.info(f"执行工具 - 工具：{tool_name}, 参数：{tool_args}")
+                logger.info(f"发送工具调用事件 - 工具：{tool_name}, 参数：{tool_args}")
                 
                 # 发送工具调用事件
                 yield {
@@ -774,7 +773,6 @@ def chat_stream_advanced(
                     logger.info(f"{tool_name} 工具，等待前端返回用户交互结果")
                     
                     # 保存工具调用前的 AI 响应到数据库（如果有的话）
-                    # 这样确保"我将为你查询文件列表"这类话语被保存到数据库
                     if full_response:
                         pre_tool_msg = _save_message(
                             session_id=session_id,
@@ -792,38 +790,53 @@ def chat_stream_advanced(
                     }
                     history_messages.append(tool_call_record)
                     
-                    # 注意：不保存 tool_call_pending 到数据库
-                    # 因为这是一个临时状态，当用户确认后会保存完整的工具调用结果
-                    # 如果保存 pending 状态，刷新页面时会显示多余的消息
-                    
                     # 等待前端返回结果，这里先返回，由 WebSocket 的 _handle_tool_result 继续处理
                     return
-                else:
-                    # 执行其他工具
-                    success, tool_result = _execute_tool(tool_name, tool_args)
-                    
-                    logger.info(f"工具执行完成 - 工具：{tool_name}, 成功：{success}")
-                    
-                    # 等待一小段时间，确保 tool_call 消息已经发送到前端
-                    time.sleep(0.05)  # 50ms 延迟
-                    
-                    # 发送工具执行结果事件
-                    yield {
-                        'type': 'tool_result',
-                        'call_id': call_id,
-                        'tool_name': tool_name,
-                        'result': tool_result,
-                        'success': success,
-                        'session_id': session_id
-                    }
-                    
-                    executed_tool_results.append({
-                        'call_id': call_id,
-                        'tool_name': tool_name,
-                        'arguments': tool_args,
-                        'result': tool_result,
-                        'success': success
-                    })
+            
+            # 所有工具调用事件都已发送，等待前端渲染完成
+            time.sleep(0.1)  # 100ms 等待前端渲染
+            
+            # 然后执行非交互式工具
+            executed_tool_results = []
+            for tool_call in tool_calls:
+                tool_name = tool_call.get('function', {}).get('name', '')
+                tool_args_str = tool_call.get('function', {}).get('arguments', '{}')
+                call_id = tool_call.get('id', '')
+                
+                try:
+                    tool_args = json.loads(tool_args_str) if tool_args_str else {}
+                except json.JSONDecodeError:
+                    tool_args = {}
+                
+                # 跳过 user_confirm 和 ask_user 工具（已经返回了）
+                if tool_name in ['user_confirm', 'ask_user']:
+                    continue
+                
+                # 执行其他工具
+                success, tool_result = _execute_tool(tool_name, tool_args)
+                
+                logger.info(f"工具执行完成 - 工具：{tool_name}, 成功：{success}")
+                
+                # 等待一小段时间，确保 tool_call 消息已经发送到前端并渲染
+                time.sleep(0.1)  # 100ms 延迟
+                
+                # 发送工具执行结果事件
+                yield {
+                    'type': 'tool_result',
+                    'call_id': call_id,
+                    'tool_name': tool_name,
+                    'result': tool_result,
+                    'success': success,
+                    'session_id': session_id
+                }
+                
+                executed_tool_results.append({
+                    'call_id': call_id,
+                    'tool_name': tool_name,
+                    'arguments': tool_args,
+                    'result': tool_result,
+                    'success': success
+                })
             
             # 所有工具执行完成后，如果有工具调用但没有用户交互工具，继续循环
             if executed_tool_results:

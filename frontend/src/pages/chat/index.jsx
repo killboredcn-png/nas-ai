@@ -505,46 +505,14 @@ function Chat() {
     setMessages(prev => [...prev, userMsgObj])
 
     // 使用 WebSocket 发送
-    if (wsConnected) {
-      try {
-        wsService.sendMessage(activeModel.id, userMsg, activeSession?.id)
-      } catch (err) {
-        console.error('WebSocket 发送失败，使用 HTTP 备用:', err)
-        sendViaHTTP(userMsg, userMsgObj)
-      }
-    } else {
-      sendViaHTTP(userMsg, userMsgObj)
-    }
-  }
-
-  const sendViaHTTP = async (userMsg, userMsgObj) => {
     try {
-      const data = await chatAPI.send(activeModel.id, userMsg, activeSession?.id)
-
-      if (data.session_id && !activeSession) {
-        const newSession = { id: data.session_id, model_id: activeModel.id }
-        setActiveSession(newSession)
-      }
-
-      setMessages(prev => [
-        ...prev.filter(m => m.id !== userMsgObj.id),
-        userMsgObj,
-        {
-          id: Date.now() + 1,
-          role: 'assistant',
-          content: data.ai_response,
-          created_at: new Date().toISOString()
-        }
-      ])
-
-      window.dispatchEvent(new CustomEvent('refreshSessions', { detail: { skipFetch: true } }))
+      wsService.sendMessage(activeModel.id, userMsg, activeSession?.id)
     } catch (err) {
-      console.error('发送消息失败:', err)
+      console.error('WebSocket 发送失败:', err)
+      setSending(false)
       setMessages(prev => prev.filter(m => m.id !== userMsgObj.id))
       setInputMessage(userMsg)
-      message.error(err.message || '发送失败，请检查网络')
-    } finally {
-      setSending(false)
+      message.error('发送失败，请检查网络连接')
     }
   }
 
