@@ -39,28 +39,6 @@ class AIToolCallTester:
             {
                 "type": "function",
                 "function": {
-                    "name": "execute_shell_command",
-                    "description": "在本地系统执行 shell 命令，返回命令的输出结果",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "command": {
-                                "type": "string",
-                                "description": "要执行的 shell 命令，例如：\"ls -la\"、\"pwd\"、\"echo hello\""
-                            },
-                            "timeout": {
-                                "type": "integer",
-                                "description": "命令执行的超时时间（秒），默认为 30 秒",
-                                "default": 30
-                            }
-                        },
-                        "required": ["command"]
-                    }
-                }
-            },
-            {
-                "type": "function",
-                "function": {
                     "name": "get_current_time",
                     "description": "获取当前北京时间（Asia/Shanghai 时区）",
                     "parameters": {
@@ -72,6 +50,28 @@ class AIToolCallTester:
                                 "default": "%Y-%m-%d %H:%M:%S"
                             }
                         }
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "list_directory",
+                    "description": "列举指定目录下的文件和子目录，返回名称、类型（文件/目录）、大小等信息",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "path": {
+                                "type": "string",
+                                "description": "要列举的目录的完整路径，例如：/home/user/documents 或 /tmp"
+                            },
+                            "include_hidden": {
+                                "type": "boolean",
+                                "description": "是否显示隐藏文件（以.开头的文件），默认为 false",
+                                "default": False
+                            }
+                        },
+                        "required": ["path"]
                     }
                 }
             }
@@ -365,11 +365,11 @@ def main():
         api_base=api_base
     )
     
-    # 测试 1：触发工具调用（执行 shell 命令）
+    # 测试 1：触发工具调用（查询时间）
     print("\n\n" + "🔧" * 40)
-    print("测试 1: 触发工具调用 - 执行 shell 命令")
+    print("测试 1: 触发工具调用 - 查询时间")
     print("🔧" * 40 + "\n")
-    tester.test_streaming_tool_call("请执行命令 'echo hello world' 并告诉我结果", show_tool_schema=True)
+    tester.test_streaming_tool_call("现在几点了？", show_tool_schema=True)
     
     # 等待一下
     import time
@@ -397,7 +397,7 @@ def main():
     print("\n\n" + "🎯" * 40)
     print("测试 4: 混合场景 - 先说话再调用工具")
     print("🎯" * 40 + "\n")
-    tester.test_streaming_tool_call("你好！能帮我查看一下当前目录下有哪些文件吗？", show_tool_schema=False)
+    tester.test_streaming_tool_call("你好！能帮我查询一下现在的时间吗？", show_tool_schema=False)
 
 
 if __name__ == "__main__":

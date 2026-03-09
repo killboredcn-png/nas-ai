@@ -260,9 +260,10 @@
 .typing-indicator span {
   width: 8px;
   height: 8px;
-  background: var(--text-tertiary);
+  background: #10a37f;
   border-radius: 50%;
   animation: typing 1.4s infinite;
+  opacity: 0.6;
 }
 
 .typing-indicator span:nth-child(2) {
@@ -281,6 +282,22 @@
   30% {
     transform: translateY(-6px);
     opacity: 1;
+  }
+}
+
+/* Loading message styles */
+.loading-message .message-avatar {
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.05);
+    opacity: 0.8;
   }
 }
 

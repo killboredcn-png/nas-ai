@@ -52,9 +52,9 @@ def test_separate_message_storage():
         _save_tool_call_result(
             session_id=session_id,
             model_id=model_id,
-            tool_name='execute_shell_command',
-            arguments={'command': 'pwd'},
-            result={'output': '/home/user', 'exit_code': 0},
+            tool_name='get_current_time',
+            arguments={'format': '%Y-%m-%d %H:%M:%S'},
+            result={'time': '2024-03-06 10:00:00', 'timezone': 'Asia/Shanghai'},
             success=True
         )
         print("✅ 已保存工具调用结果")
