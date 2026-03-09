@@ -129,32 +129,6 @@ class Tool(db.Model):
                     'required': ['question']
                 }
             },
-            {
-                'name': 'execute_shell_command',
-                'description': '在本地系统执行 shell 命令，返回命令的输出结果。支持执行各种系统命令，如文件操作、进程管理等。',
-                'category': 'system',
-                'tool_type': 'general',
-                'parameters': {
-                    'type': 'object',
-                    'properties': {
-                        'command': {
-                            'type': 'string',
-                            'description': '要执行的 shell 命令，例如："ls -la"、"pwd"、"echo hello"'
-                        },
-                        'timeout': {
-                            'type': 'integer',
-                            'description': '命令执行的超时时间（秒），默认为 30 秒',
-                            'default': 30
-                        },
-                        'shell': {
-                            'type': 'boolean',
-                            'description': '是否使用 shell 执行（默认为 true，支持管道、重定向等特性）',
-                            'default': True
-                        }
-                    },
-                    'required': ['command']
-                }
-            },
         ]
 
         # 检查表是否存在

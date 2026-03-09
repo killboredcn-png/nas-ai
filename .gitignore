@@ -98,4 +98,5 @@ server.pid
 
 # claude
 .claude/
+CLAUDE.md
 

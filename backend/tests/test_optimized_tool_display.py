@@ -31,21 +31,21 @@ def test_structured_tool_call_storage():
         _save_tool_call_result(
             session_id=999,
             model_id=model.id,
-            tool_name='execute_shell_command',
-            arguments={'command': 'ls -la'},
-            result={'output': 'total 48\ndrwxr-xr-x  5 user  staff  160 Mar  6 10:00 .', 'exit_code': 0},
+            tool_name='get_current_time',
+            arguments={'format': '%Y-%m-%d %H:%M:%S'},
+            result={'time': '2024-03-06 10:00:00', 'timezone': 'Asia/Shanghai'},
             success=True
         )
         print("✅ 成功保存工具调用（成功状态）")
-        
+
         # 测试失败的工具调用
         print("\n=== 测试失败的工具调用 ===")
         _save_tool_call_result(
             session_id=999,
             model_id=model.id,
-            tool_name='execute_shell_command',
-            arguments={'command': 'invalid_command'},
-            result={'error': '命令不存在'},
+            tool_name='get_current_time',
+            arguments={'format': '%Y-%m-%d %H:%M:%S'},
+            result={'error': '时区配置错误'},
             success=False
         )
         print("✅ 成功保存工具调用（失败状态）")
