@@ -35,6 +35,8 @@ function Chat() {
 
   // 流式响应状态
   const [isStreaming, setIsStreaming] = useState(false)
+  // 等待响应状态（用户发送后，AI 回复前）
+  const [waitingForResponse, setWaitingForResponse] = useState(false)
 
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
@@ -74,13 +76,11 @@ function Chat() {
 
     // 注册事件监听
     const handleWsMessageSaved = (data) => {
-      console.log('[WebSocket] 消息已保存:', data)
       // 如果后端返回了 session_id 且当前没有 activeSession，更新它
       // 使用 activeSessionRef 来避免闭包问题
       if (data.session_id) {
         const currentSessionId = activeSessionRef.current?.id
         if (!currentSessionId) {
-          console.log('[WebSocket] 检测到新会话 ID，更新 activeSession:', data.session_id)
           const newSession = { id: data.session_id, model_id: activeModelRef.current?.id }
           setActiveSession(newSession)
           // 通知 Dashboard 同步 activeSession 状态，确保历史会话列表高亮正确
@@ -93,7 +93,6 @@ function Chat() {
           }))
         } else if (currentSessionId !== data.session_id) {
           // 如果 session_id 发生变化，也更新（切换会话的情况）
-          console.log('[WebSocket] 检测到会话切换，更新 activeSession:', data.session_id)
           const newSession = { id: data.session_id, model_id: activeModelRef.current?.id }
           setActiveSession(newSession)
           // 通知 Dashboard 同步 activeSession 状态
@@ -109,13 +108,11 @@ function Chat() {
     }
 
     const handleWsResponseStart = (data) => {
-      console.log('[WebSocket] 响应开始:', data)
       setIsStreaming(true)
       streamStartTimeRef.current = Date.now()
 
       // 如果是二次响应（工具调用后的继续响应），不创建新消息
       if (data.is_continuation) {
-        console.log('[WebSocket] 二次响应，复用当前流式消息')
         return
       }
 
@@ -128,7 +125,6 @@ function Chat() {
         isStreaming: true
       }
       // 暂不添加到消息列表，等待收到 content 后再添加
-      console.log('[WebSocket] 创建流式消息（暂不添加）')
     }
 
     const handleWsResponseChunk = (data) => {
@@ -144,18 +140,19 @@ function Chat() {
         }
         // 立即添加到消息列表
         setMessages(prev => [...prev, streamingMessageRef.current])
-        console.log('[WebSocket] 创建新的流式消息（可能是工具调用后的 content）')
       } else {
         // 第一次响应的第一个 chunk，添加到消息列表
         if (streamingMessageRef.current.content === '') {
+          // 收到第一个 chunk，清除等待状态
+          setWaitingForResponse(false)
+
           setMessages(prev => [...prev, streamingMessageRef.current])
-          console.log('[WebSocket] 第一次响应，添加流式消息到列表')
         }
       }
-      
+
       // 累积流式内容并更新消息
       streamingMessageRef.current.content += data.content
-      
+
       // 触发重新渲染
       setMessages(prev => {
         const newMessages = [...prev]
@@ -169,8 +166,7 @@ function Chat() {
 
     const handleWsResponseComplete = (data) => {
       console.log('[WebSocket] 响应完成:', data)
-      console.log('[WebSocket] streamingMessageRef:', streamingMessageRef.current)
-      
+
       setIsStreaming(false)
       setSending(false)
 
@@ -182,11 +178,9 @@ function Chat() {
 
       // 使用函数式更新，不依赖外部变量
       setMessages(prev => {
-        console.log('[WebSocket] 更新前的消息数量:', prev.length)
         const newMessages = prev.map(msg => {
           // 检查是否是当前的流式消息
           if (msg.isStreaming === true && msg.role === 'assistant') {
-            console.log('[WebSocket] 找到流式消息 ID:', msg.id, '更新为 isStreaming=false')
             return {
               ...msg,
               content: data.content || msg.content,
@@ -196,7 +190,7 @@ function Chat() {
           }
           return msg
         })
-        
+
         // 如果消息还没有添加到列表中，添加它
         const idx = newMessages.findIndex(m => m.id === streamingMessageRef.current?.id)
         if (idx === -1 && streamingMessageRef.current) {
@@ -207,8 +201,7 @@ function Chat() {
             message_id: data.message_id
           })
         }
-        
-        console.log('[WebSocket] 更新后的消息数量:', newMessages.length)
+
         return newMessages
       })
 
@@ -220,19 +213,10 @@ function Chat() {
     }
 
     const handleWsToolCall = (data) => {
-      console.log('[WebSocket] 工具调用:', data)
-      console.log('[WebSocket] 工具调用详情:', {
-        call_id: data.call_id,
-        tool_name: data.tool_name,
-        arguments: data.arguments,
-        session_id: data.session_id
-      })
-      
       const { call_id, tool_name, arguments: args, session_id } = data
-      
+
       // 检查工具名称是否为 unknown，如果是则跳过
       if (tool_name === 'unknown') {
-        console.log('[WebSocket] 跳过未知工具调用:', tool_name)
         return
       }
       
@@ -242,7 +226,6 @@ function Chat() {
       // 使用最新的 messagesRef 检查是否已经存在相同 call_id 的工具调用消息
       const existingToolCallIndex = messagesRef.current.findIndex(msg => msg.call_id === effectiveCallId)
       if (existingToolCallIndex !== -1) {
-        console.log('[WebSocket] 工具调用已存在，跳过重复添加:', effectiveCallId)
         return
       }
       
@@ -261,8 +244,6 @@ function Chat() {
       
       // 关键：结束当前的流式消息（调用前的 content）
       if (streamingMessageRef.current && streamingMessageRef.current.content) {
-        console.log('[WebSocket] 检测到工具调用，结束当前流式消息（调用前的 content）')
-        
         // 1. 立即更新 streamingMessageRef 的状态
         const preToolMessage = {
           ...streamingMessageRef.current,
@@ -279,10 +260,9 @@ function Chat() {
           }
           return newMessages
         })
-        
-        console.log('[WebSocket] 已清空 streamingMessageRef，等待创建新的流式消息')
+
       }
-      
+
       // 添加工具调用消息到聊天列表
       const toolCallMsg = {
         id: `tool-${effectiveCallId}`,
@@ -300,21 +280,16 @@ function Chat() {
         if (streamingIndex !== -1) {
           // 插入到流式消息之后
           newMessages.splice(streamingIndex + 1, 0, toolCallMsg)
-          console.log('[WebSocket] 工具调用消息已添加到流式消息之后:', effectiveCallId)
         } else {
-          // 否则添加到末尾
           newMessages.push(toolCallMsg)
-          console.log('[WebSocket] 工具调用消息已添加到末尾:', effectiveCallId)
         }
         return newMessages
       })
       
       // 对于 user_confirm 和 ask_user 工具，需要等待用户交互
       if (tool_name === 'user_confirm') {
-        console.log('[WebSocket] user_confirm 工具，等待用户确认')
         // 不立即发送结果，等待用户点击按钮
       } else if (tool_name === 'ask_user') {
-        console.log('[WebSocket] ask_user 工具，等待用户回答')
         // 不立即发送结果，等待用户输入或选择
       } else {
         // 其他工具将由后端自动执行，等待后端返回结果
@@ -329,7 +304,6 @@ function Chat() {
       
       // 1. 更新工具调用状态（使用 call_id 精确匹配）
       if (toolCallsRef.current[call_id]) {
-        console.log('[WebSocket] 找到工具调用引用，更新状态:', call_id)
         toolCallsRef.current[call_id] = {
           ...toolCallsRef.current[call_id],
           status: success ? 'completed' : 'failed',
@@ -337,7 +311,6 @@ function Chat() {
           error: success ? null : (result?.error || '执行失败')
         }
       } else {
-        console.warn('[WebSocket] 未找到工具调用引用:', call_id)
         // 尝试通过 tool_name 和 session_id 匹配（兼容性处理）
         const fallbackCallId = Object.keys(toolCallsRef.current).find(
           id => toolCallsRef.current[id].tool_name === tool_name && 
@@ -345,7 +318,6 @@ function Chat() {
                 toolCallsRef.current[id].status === 'calling'
         )
         if (fallbackCallId) {
-          console.log('[WebSocket] 通过 fallback 匹配到 call_id:', fallbackCallId)
           toolCallsRef.current[fallbackCallId] = {
             ...toolCallsRef.current[fallbackCallId],
             status: success ? 'completed' : 'failed',
@@ -368,17 +340,14 @@ function Chat() {
             result: success ? result : null,
             error: success ? null : (result?.error || '执行失败')
           }
-          console.log('[WebSocket] 工具调用消息已更新:', call_id, '状态:', success ? 'completed' : 'failed')
         } else {
-          console.warn('[WebSocket] 未找到工具调用消息:', call_id)
           // 尝试通过 tool_name 和 session_id 匹配（兼容性处理）
-          const fallbackIndex = newMessages.findIndex(msg => 
-            msg.role === 'tool_call' && 
+          const fallbackIndex = newMessages.findIndex(msg =>
+            msg.role === 'tool_call' &&
             msg.tool_name === tool_name &&
             msg.status === 'calling'
           )
           if (fallbackIndex !== -1) {
-            console.log('[WebSocket] 通过 fallback 匹配到消息索引:', fallbackIndex)
             newMessages[fallbackIndex] = {
               ...newMessages[fallbackIndex],
               status: success ? 'completed' : 'failed',
@@ -552,17 +521,12 @@ function Chat() {
   }, [inputMessage])
 
   const handleSendMessage = () => {
-    if (!inputMessage.trim() || !activeModel || sending || isStreaming) return
+    if (!inputMessage.trim() || !activeModel || sending || isStreaming || waitingForResponse) return
 
     const userMsg = inputMessage.trim()
-    console.log('[DEBUG] 发送消息:', { 
-      modelId: activeModel.id, 
-      sessionId: activeSession?.id, 
-      message: userMsg 
-    })
-    
+
     setInputMessage('')
-    setSending(true)
+    setSending(false)
 
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto'
@@ -577,12 +541,16 @@ function Chat() {
     }
     setMessages(prev => [...prev, userMsgObj])
 
+    // 设置等待响应状态
+    setWaitingForResponse(true)
+
     // 使用 WebSocket 发送（优先用 ref 避免闭包拿到旧 session_id 导致会话错乱）
     const sessionIdToSend = activeSessionRef.current?.id ?? activeSession?.id
     try {
       wsService.sendMessage(activeModel.id, userMsg, sessionIdToSend)
     } catch (err) {
       console.error('WebSocket 发送失败:', err)
+      setWaitingForResponse(false)
       setSending(false)
       setMessages(prev => prev.filter(m => m.id !== userMsgObj.id))
       setInputMessage(userMsg)
@@ -692,6 +660,7 @@ function Chat() {
     setActiveSession(session || null)
     setMessages([])
     setIsStreaming(false)
+    setWaitingForResponse(false)
     streamingMessageRef.current = null
     // 清空待处理的工具调用
     toolCallsRef.current = {}
@@ -842,6 +811,24 @@ function Chat() {
                 </div>
               </div>
             ))}
+            {/* 等待响应 loading 动画 - 在等待响应且没有流式内容时显示 */}
+            {waitingForResponse && (
+              <div className="message assistant loading-message">
+                <div className="message-avatar">
+                  <RobotOutlined />
+                </div>
+                <div className="message-content">
+                  <div className="message-role">
+                    {activeModel.name}
+                  </div>
+                  <div className="typing-indicator">
+                    <span></span>
+                    <span></span>
+                    <span></span>
+                  </div>
+                </div>
+              </div>
+            )}
             <div ref={messagesEndRef} />
           </div>
         )}
@@ -868,7 +855,7 @@ function Chat() {
             onCompositionStart={handleCompositionStart}
             onCompositionEnd={handleCompositionEnd}
             placeholder="给 NAS AI 发送消息..."
-            disabled={sending || isStreaming}
+            disabled={sending || isStreaming || waitingForResponse}
             rows={1}
           />
           <Button
@@ -876,7 +863,7 @@ function Chat() {
             className="send-btn"
             icon={<SendOutlined />}
             onClick={handleSendMessage}
-            disabled={sending || isStreaming || !inputMessage.trim()}
+            disabled={sending || isStreaming || waitingForResponse || !inputMessage.trim()}
           />
         </div>
         <p className="input-hint">按 Enter 发送，Shift + Enter 换行</p>
