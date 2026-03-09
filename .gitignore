@@ -90,3 +90,12 @@ backend/logs/
 
 # Logs
 logs/
+
+# Project root logs and PID files
+server.log
+server.pid
+*.pid
+
+# claude
+.claude/
+
