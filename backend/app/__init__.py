@@ -36,31 +36,17 @@ def create_app() -> Flask:
         'dist'
     )
 
-    app = Flask(__name__, static_folder=frontend_build_dir, static_url_path='')
+    # 初始化 Flask 应用
+    app = Flask(__name__, static_folder=frontend_build_dir, static_url_path='/static')
     app.config.from_object(Config)
 
     # 初始化 CORS
     CORS(app, supports_credentials=True)
 
-    # 提供前端静态文件服务
-    @app.route('/')
-    def serve_frontend():
-        """提供前端首页"""
-        return send_from_directory(app.static_folder, 'index.html')
-
-    # 捕获所有未匹配的路由，返回前端页面（支持 React Router 的 history 模式）
-    @app.route('/<path:path>')
-    def serve_static(path):
-        """提供前端静态文件或返回首页"""
-        if os.path.exists(os.path.join(app.static_folder, path)):
-            return send_from_directory(app.static_folder, path)
-        return send_from_directory(app.static_folder, 'index.html')
-
     # 初始化数据库
     db.init_app(app)
 
-    # 注册错误处理器
-    app.register_error_handler(404, lambda e: ({'error': '未找到'}, 404))
+    # 只注册500错误处理器，404由路由捕获处理
     app.register_error_handler(500, lambda e: ({'error': '服务器内部错误'}, 500))
 
     # 创建数据库表并初始化
@@ -107,5 +93,22 @@ def create_app() -> Flask:
     # 导入并注册工具管理蓝图
     from api.tools import tools_bp
     app.register_blueprint(tools_bp, url_prefix='/api')
+
+    # 提供前端静态文件服务 - 最后注册，确保能捕获所有未匹配路由
+    @app.route('/')
+    def serve_frontend():
+        """提供前端首页"""
+        return send_from_directory(frontend_build_dir, 'index.html')
+
+    # 捕获所有未匹配的路由，返回前端页面（支持 React Router 的 history 模式）
+    @app.route('/<path:path>')
+    def serve_static(path):
+        """提供前端静态文件或返回首页"""
+        # 检查是否是实际存在的静态文件
+        static_file_path = os.path.join(frontend_build_dir, path)
+        if os.path.exists(static_file_path) and os.path.isfile(static_file_path):
+            return send_from_directory(frontend_build_dir, path)
+        # 否则返回首页，让 React Router 处理
+        return send_from_directory(frontend_build_dir, 'index.html')
 
     return app
