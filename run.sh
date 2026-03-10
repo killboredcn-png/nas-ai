@@ -67,6 +67,15 @@ start_server() {
     source "$VENV_DIR/bin/activate"
     pip install -r requirements.txt
 
+    # 检查前端构建目录，不存在则构建
+    if [ ! -d "$PROJECT_ROOT/frontend/dist" ] || [ ! -f "$PROJECT_ROOT/frontend/dist/index.html" ]; then
+        echo -e "${YELLOW}前端未构建，开始构建...${NC}"
+        cd "$PROJECT_ROOT/frontend"
+        npm install --silent
+        npm run build
+        cd "$PROJECT_ROOT/backend"
+    fi
+
     # 清除 Python 缓存
     echo -e "${BLUE}清除 Python 缓存...${NC}"
     find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
@@ -183,7 +192,7 @@ update_system() {
     elif [ -d "venv" ]; then
         source venv/bin/activate
     fi
-    pip install -r requirements.txt -q
+    pip install -r requirements.txt
 
     # 4. 更新前端依赖并构建
     echo -e "${YELLOW}4. 更新前端依赖并构建...${NC}"
