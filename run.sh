@@ -73,13 +73,31 @@ start_server() {
     find . -type f -name "*.pyc" -delete 2>/dev/null || true
 
     echo -e "${YELLOW}启动服务（端口：$SERVER_PORT）...${NC}"
-    echo -e "${BLUE}访问地址：http://localhost:$SERVER_PORT${NC}"
 
     nohup python run.py > "$SERVER_LOG" 2>&1 &
     SERVER_PID=$!
     echo $SERVER_PID > "$SERVER_PID_FILE"
-    echo -e "${GREEN}NAS AI 服务已启动，PID: $SERVER_PID${NC}"
-    echo -e "${YELLOW}日志文件：$SERVER_LOG${NC}"
+
+    # 等待服务启动（最多等待 10 秒）
+    echo -e "${BLUE}等待服务启动...${NC}"
+    for i in {1..10}; do
+        if curl -s http://localhost:$SERVER_PORT > /dev/null 2>&1; then
+            echo -e "${GREEN}✅ NAS AI 服务已启动，PID: $SERVER_PID${NC}"
+            echo -e "${BLUE}访问地址：http://localhost:$SERVER_PORT${NC}"
+            echo -e "${YELLOW}日志文件：$SERVER_LOG${NC}"
+            cd "$PROJECT_ROOT"
+            return 0
+        fi
+        sleep 1
+    done
+
+    # 启动失败
+    echo -e "${RED}❌ 服务启动失败！请检查日志：$SERVER_LOG${NC}"
+    echo -e "${RED}最近 10 行日志：${NC}"
+    tail -n 10 "$SERVER_LOG"
+    rm -f "$SERVER_PID_FILE"
+    cd "$PROJECT_ROOT"
+    return 1
 
     # 返回到项目根目录
     cd "$PROJECT_ROOT"
