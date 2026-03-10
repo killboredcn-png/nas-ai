@@ -67,6 +67,11 @@ start_server() {
     source "$VENV_DIR/bin/activate"
     pip install -r requirements.txt -q
 
+    # 清除 Python 缓存
+    echo -e "${BLUE}清除 Python 缓存...${NC}"
+    find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+    find . -type f -name "*.pyc" -delete 2>/dev/null || true
+
     echo -e "${YELLOW}启动服务（端口：$SERVER_PORT）...${NC}"
     echo -e "${BLUE}访问地址：http://localhost:$SERVER_PORT${NC}"
 
