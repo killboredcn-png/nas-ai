@@ -65,7 +65,7 @@ start_server() {
 
     echo -e "${YELLOW}激活虚拟环境并安装依赖...${NC}"
     source "$VENV_DIR/bin/activate"
-    pip install -r requirements.txt -q
+    pip install -r requirements.txt
 
     # 清除 Python 缓存
     echo -e "${BLUE}清除 Python 缓存...${NC}"
