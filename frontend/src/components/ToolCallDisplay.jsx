@@ -69,7 +69,7 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
   // 处理 ask_user 工具的特殊显示
   const isAskUser = toolName === 'ask_user'
   const askQuestion = isAskUser ? (args?.question || '请回答') : null
-  const askOptions = isAskUser ? (args?.options || []) : []
+  const askOptions = isAskUser ? (Array.isArray(args?.options) ? args.options : []) : []
   const isAskWaiting = status === 'calling' && isAskUser
 
   // 获取状态文本
