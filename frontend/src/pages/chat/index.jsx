@@ -377,34 +377,30 @@ function Chat() {
 
   const fetchActiveModel = useCallback(async () => {
     try {
-      const data = await modelsAPI.getAll()
-      const active = data.models?.find(m => m.is_active)
-      if (active) {
-        // 若已从 Dashboard 收到用户选择的会话（如切换会话后从其他页面返回），不要用 is_active 覆盖
-        if (sessionReceivedRef.current) {
-          sessionReceivedRef.current = false
-          return
-        }
-        setActiveModel(active)
-        const messagesData = await chatAPI.getMessages(active.id)
-        const messages = messagesData.messages || []
-        setMessages(messages)
-
-        // 如果有消息，获取对应的会话并通知 Dashboard 更新 activeSession
-        if (messages.length > 0 && messages[0].session_id) {
-          const sessionId = messages[0].session_id
-          setActiveSession({ id: sessionId, model_id: active.id })
-          window.dispatchEvent(new CustomEvent('switchChatModel', {
-            detail: {
-              model: active,
-              session: { id: sessionId, model_id: active.id },
-              messages: messages
-            }
-          }))
-        }
+      if (sessionReceivedRef.current) {
+        sessionReceivedRef.current = false
+        return
+      }
+      // 使用 GET /models/active 作为当前模型唯一来源，避免事件同步不稳定
+      const { model: active } = await modelsAPI.getActive()
+      if (!active) return
+      setActiveModel(active)
+      const messagesData = await chatAPI.getMessages(active.id)
+      const messages = messagesData.messages || []
+      setMessages(messages)
+      if (messages.length > 0 && messages[0].session_id) {
+        const sessionId = messages[0].session_id
+        setActiveSession({ id: sessionId, model_id: active.id })
+        window.dispatchEvent(new CustomEvent('switchChatModel', {
+          detail: {
+            model: active,
+            session: { id: sessionId, model_id: active.id },
+            messages: messages
+          }
+        }))
       }
     } catch (err) {
-      console.error('获取模型列表失败:', err)
+      console.error('获取模型失败:', err)
     }
   }, [])
 
@@ -460,17 +456,21 @@ function Chat() {
 
     const handleNewChatEvent = async (event) => {
       const { session, model } = event.detail || {}
-      console.log('[Chat] 收到 newChat 事件:', { session, sessionId: session?.id })
       if (model && session) sessionReceivedRef.current = true
       setActiveSession(session || null)
       if (model) {
         setActiveModel(model)
       } else if (session?.model_id) {
-        // 兼容未传 model 的情况，从 API 获取
         try {
           const data = await modelsAPI.getAll()
-          const m = data.models?.find(x => x.id === session.model_id)
-          if (m) setActiveModel(m)
+          const found = data.models?.find(x => x.id === session.model_id)
+          if (found) setActiveModel(found)
+        } catch {}
+      } else if (!session) {
+        // 清空会话时，从 API 拉取当前激活模型
+        try {
+          const { model: active } = await modelsAPI.getActive()
+          if (active) setActiveModel(active)
         } catch {}
       }
       setMessages([])
@@ -677,15 +677,20 @@ function Chat() {
     }
   }
 
-  const handleNewChat = (session) => {
-    console.log('[Chat] 创建新会话:', session)
+  const handleNewChat = async (session) => {
     setActiveSession(session || null)
     setMessages([])
     setIsStreaming(false)
     setWaitingForResponse(false)
     streamingMessageRef.current = null
-    // 清空待处理的工具调用
     toolCallsRef.current = {}
+    // 清空会话时，从 API 拉取当前激活模型，避免显示历史会话的模型
+    if (!session) {
+      try {
+        const { model: active } = await modelsAPI.getActive()
+        if (active) setActiveModel(active)
+      } catch {}
+    }
   }
 
   // 处理点击"新对话"按钮，检查当前会话是否有内容
