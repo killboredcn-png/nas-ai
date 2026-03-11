@@ -86,7 +86,7 @@ function ToolInteractiveInline({ toolName, arguments: args, onConfirm, onAnswer 
 
   if (isAskUser) {
     const question = args?.question || '请回答'
-    const options = args?.options || []
+    const options = Array.isArray(args?.options) ? args.options : []
     const handleSubmit = () => {
       const v = inputVal.trim()
       if (v) {

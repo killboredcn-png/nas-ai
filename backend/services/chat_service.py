@@ -15,6 +15,7 @@ from app.models.system_context import SystemContext
 from app.models.base import db
 from app.tools import get_all_tools, get_tool
 from utils.logger import logger
+from utils.http_client import post_with_retry
 
 
 # 记忆文件路径
@@ -415,7 +416,7 @@ def chat_simple(
         
         logger.info(f"简单聊天请求 - 模型：{model.name}")
         
-        response = requests.post(
+        response = post_with_retry(
             f'{api_base}/chat/completions',
             headers=headers,
             json=payload,
@@ -726,7 +727,7 @@ def chat_stream_advanced(
             
             logger.info(f"AI 请求 - 模型：{model.name}, 会话：{session_id}, 轮次：{iteration}")
             
-            response = requests.post(
+            response = post_with_retry(
                 f'{api_base}/chat/completions',
                 headers=headers,
                 json=payload,
@@ -804,24 +805,26 @@ def chat_stream_advanced(
                                         if 'arguments' in tc['function'] and tc['function']['arguments']:
                                             tool_calls[index]['function']['arguments'] += tc['function']['arguments']
                                     
-                                    # 一旦该 tool_call 完整（有 id 和 name），立即 yield，保持与 content 的交错顺序
+                                    # 必须等 arguments 解析成功后再 yield，否则 ask_user 的 options 等参数会丢失
+                                    # （流式响应中 arguments 分多个 chunk 逐步累积，过早发送会得到空/不完整参数）
                                     t = tool_calls[index]
                                     cid = t.get('id', '')
                                     tname = (t.get('function') or {}).get('name', '')
                                     if cid and tname and cid not in emitted_tool_call_ids:
-                                        emitted_tool_call_ids.add(cid)
                                         try:
-                                            tool_args = json.loads(t.get('function', {}).get('arguments', '{}') or '{}')
+                                            args_str = t.get('function', {}).get('arguments', '') or ''
+                                            tool_args = json.loads(args_str) if args_str else {}
+                                            emitted_tool_call_ids.add(cid)
+                                            logger.info(f"流式发送工具调用 - 工具：{tname}, 参数：{tool_args}")
+                                            yield {
+                                                'type': 'tool_call',
+                                                'call_id': cid,
+                                                'tool_name': tname,
+                                                'arguments': tool_args,
+                                                'session_id': session_id
+                                            }
                                         except json.JSONDecodeError:
-                                            tool_args = {}
-                                        logger.info(f"流式发送工具调用 - 工具：{tname}, 参数：{tool_args}")
-                                        yield {
-                                            'type': 'tool_call',
-                                            'call_id': cid,
-                                            'tool_name': tname,
-                                            'arguments': tool_args,
-                                            'session_id': session_id
-                                        }
+                                            pass  # arguments 尚未完整，等待后续 chunk
                         
                         # 累积文本内容
                         content = delta.get('content', '')
@@ -847,7 +850,27 @@ def chat_stream_advanced(
                 final_response_content = full_response
                 break
             
-            # 有工具调用，处理工具（tool_call 已在流中按顺序 yield，此处仅执行）
+            # 流结束后，补发尚未 emit 的 tool_call（可能因 arguments 在流中未完整而延迟）
+            for t in tool_calls:
+                cid = t.get('id', '')
+                tname = (t.get('function') or {}).get('name', '')
+                if cid and tname and cid not in emitted_tool_call_ids:
+                    try:
+                        args_str = t.get('function', {}).get('arguments', '') or '{}'
+                        tool_args = json.loads(args_str) if args_str else {}
+                    except json.JSONDecodeError:
+                        tool_args = {}
+                    emitted_tool_call_ids.add(cid)
+                    logger.info(f"流结束后补发工具调用 - 工具：{tname}, 参数：{tool_args}")
+                    yield {
+                        'type': 'tool_call',
+                        'call_id': cid,
+                        'tool_name': tname,
+                        'arguments': tool_args,
+                        'session_id': session_id
+                    }
+            
+            # 有工具调用，处理工具（tool_call 已在流中或上面补发，此处仅执行）
             logger.info(f"检测到 {len(tool_calls)} 个工具调用")
             all_tool_calls.extend(tool_calls)
             
