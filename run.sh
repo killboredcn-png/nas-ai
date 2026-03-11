@@ -29,7 +29,7 @@ check_service() {
 
     if [ -f "$pid_file" ]; then
         local pid=$(cat "$pid_file")
-        if ps -p $pid > /dev/null 2>&1; then
+        if ps -p "$pid" > /dev/null 2>&1; then
             echo -e "${GREEN}$service_name 正在运行，PID: $pid${NC}"
             return 0
         else
@@ -65,7 +65,16 @@ start_server() {
 
     echo -e "${YELLOW}激活虚拟环境并安装依赖...${NC}"
     source "$VENV_DIR/bin/activate"
-    pip install -r requirements.txt -q
+    pip install -r requirements.txt
+
+    # 检查前端构建目录，不存在则构建
+    if [ ! -d "$PROJECT_ROOT/frontend/dist" ] || [ ! -f "$PROJECT_ROOT/frontend/dist/index.html" ]; then
+        echo -e "${YELLOW}前端未构建，开始构建...${NC}"
+        cd "$PROJECT_ROOT/frontend"
+        npm install --silent
+        npm run build
+        cd "$PROJECT_ROOT/backend"
+    fi
 
     # 清除 Python 缓存
     echo -e "${BLUE}清除 Python 缓存...${NC}"
@@ -76,7 +85,7 @@ start_server() {
 
     nohup python run.py > "$SERVER_LOG" 2>&1 &
     SERVER_PID=$!
-    echo $SERVER_PID > "$SERVER_PID_FILE"
+    echo "$SERVER_PID" > "$SERVER_PID_FILE"
 
     # 等待服务启动（最多等待 10 秒）
     echo -e "${BLUE}等待服务启动...${NC}"
@@ -98,9 +107,6 @@ start_server() {
     rm -f "$SERVER_PID_FILE"
     cd "$PROJECT_ROOT"
     return 1
-
-    # 返回到项目根目录
-    cd "$PROJECT_ROOT"
 }
 
 # 停止后端服务
@@ -108,12 +114,12 @@ stop_server() {
     echo -e "${RED}=== 停止 NAS AI 服务 ===${NC}"
     if [ -f "$SERVER_PID_FILE" ]; then
         local pid=$(cat "$SERVER_PID_FILE")
-        if ps -p $pid > /dev/null 2>&1; then
-            kill $pid 2>/dev/null
+        if ps -p "$pid" > /dev/null 2>&1; then
+            kill "$pid" 2>/dev/null
             sleep 2
-            if ps -p $pid > /dev/null 2>&1; then
+            if ps -p "$pid" > /dev/null 2>&1; then
                 echo -e "${RED}服务停止失败，强制终止...${NC}"
-                kill -9 $pid 2>/dev/null
+                kill -9 "$pid" 2>/dev/null
             fi
             echo -e "${GREEN}NAS AI 服务已停止${NC}"
         else
@@ -140,7 +146,7 @@ status_server() {
 
     if [ -f "$SERVER_PID_FILE" ]; then
         local pid=$(cat "$SERVER_PID_FILE")
-        if ps -p $pid > /dev/null 2>&1; then
+        if ps -p "$pid" > /dev/null 2>&1; then
             echo -e "${BLUE}服务地址：http://localhost:$SERVER_PORT${NC}"
         fi
     fi
@@ -178,18 +184,30 @@ update_system() {
     # 3. 更新后端依赖
     echo -e "${YELLOW}3. 更新后端依赖...${NC}"
     cd "$PROJECT_ROOT/backend"
+    if [ ! -d ".venv" ] && [ ! -d "venv" ]; then
+        echo -e "${YELLOW}虚拟环境不存在，创建中...${NC}"
+        python3 -m venv .venv
+    fi
     if [ -d ".venv" ]; then
         source .venv/bin/activate
-    elif [ -d "venv" ]; then
+    else
         source venv/bin/activate
     fi
-    pip install -r requirements.txt -q
+    pip install -r requirements.txt
+    if [ $? -ne 0 ]; then
+        echo -e "${RED}后端依赖安装失败${NC}"
+        return 1
+    fi
 
     # 4. 更新前端依赖并构建
     echo -e "${YELLOW}4. 更新前端依赖并构建...${NC}"
     cd "$PROJECT_ROOT/frontend"
     npm install --silent
-    npm run build --silent
+    npm run build
+    if [ $? -ne 0 ]; then
+        echo -e "${RED}前端构建失败${NC}"
+        return 1
+    fi
 
     # 5. 启动服务
     echo -e "${YELLOW}5. 启动服务...${NC}"
