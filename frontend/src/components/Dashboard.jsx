@@ -39,10 +39,10 @@ const MENU_ITEMS = [
     path: '/knowledge-base'
   },
   {
-    key: 'tools',
+    key: 'skills',
     icon: <AppstoreOutlined />,
-    label: '工具管理',
-    path: '/tools',
+    label: '技能管理',
+    path: '/skills',
     disabled: false
   },
   {
@@ -66,7 +66,7 @@ function Dashboard({ user, onLogout }) {
     const pathname = location.pathname
     if (pathname === '/' || pathname === '/chat' || pathname.includes('/chat')) return 'chat'
     if (pathname.includes('models')) return 'models'
-    if (pathname.includes('tools')) return 'tools'
+    if (pathname.includes('skills')) return 'skills'
     if (pathname.includes('knowledge-base')) return 'knowledge-base'
     if (pathname.includes('tasks')) return 'tasks'
     return 'chat'

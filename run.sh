@@ -217,6 +217,42 @@ update_system() {
     echo -e "${GREEN}=== 系统更新完成 ===${NC}"
 }
 
+# 重置数据库（保留 ai_models、system_context）
+reset_db() {
+    echo -e "${BLUE}=== 重置数据库 ===${NC}"
+    echo -e "${YELLOW}将删除除 ai_models、system_context 外的所有表，清空会话、消息、用户、技能、工具等${NC}"
+    echo -e -n "${BLUE}请确认操作 (y/N): ${NC}"
+    read confirm
+    if [ "$confirm" != "y" ] && [ "$confirm" != "Y" ]; then
+        echo -e "${YELLOW}已取消${NC}"
+        return
+    fi
+
+    echo -e "${YELLOW}1. 停止服务...${NC}"
+    stop_server
+    sleep 2
+
+    echo -e "${YELLOW}2. 执行数据库重置...${NC}"
+    cd "$PROJECT_ROOT/backend"
+    if [ -d ".venv" ]; then
+        source .venv/bin/activate
+    else
+        source venv/bin/activate
+    fi
+    python reset_db_except_ai_model.py
+    if [ $? -eq 0 ]; then
+        echo -e "${GREEN}3. 数据库重置完成，是否启动服务？(y/N): ${NC}"
+        read start_confirm
+        if [ "$start_confirm" = "y" ] || [ "$start_confirm" = "Y" ]; then
+            cd "$PROJECT_ROOT"
+            start_server
+        fi
+    else
+        echo -e "${RED}数据库重置失败${NC}"
+    fi
+    cd "$PROJECT_ROOT"
+}
+
 # 构建前端
 build_frontend() {
     echo -e "${BLUE}=== 构建前端 ===${NC}"
@@ -250,7 +286,8 @@ show_menu() {
     echo -e "${GREEN}5. ${YELLOW}查看日志${NC}"
     echo -e "${GREEN}6. ${YELLOW}构建前端${NC}"
     echo -e "${GREEN}7. ${YELLOW}系统更新${NC}"
-    echo -e "${GREEN}8. ${YELLOW}退出${NC}"
+    echo -e "${GREEN}8. ${YELLOW}重置数据库（保留 ai_model、system_context）${NC}"
+    echo -e "${GREEN}9. ${YELLOW}退出${NC}"
     echo -e "${BLUE}=========================================${NC}"
 }
 
@@ -284,12 +321,16 @@ case "$1" in
         update_system
         exit 0
         ;;
+    reset-db)
+        reset_db
+        exit 0
+        ;;
     *)
         # 交互模式
         main() {
             while true; do
                 show_menu
-                echo -e -n "${BLUE}请选择操作 (1-8): ${NC}"
+                echo -e -n "${BLUE}请选择操作 (1-9): ${NC}"
                 read choice
 
                 case $choice in
@@ -315,11 +356,14 @@ case "$1" in
                         update_system
                         ;;
                     8)
+                        reset_db
+                        ;;
+                    9)
                         echo -e "${GREEN}退出项目管理工具${NC}"
                         exit 0
                         ;;
                     *)
-                        echo -e "${RED}无效选择，请输入 1-8 之间的数字${NC}"
+                        echo -e "${RED}无效选择，请输入 1-9 之间的数字${NC}"
                         ;;
                 esac
             done

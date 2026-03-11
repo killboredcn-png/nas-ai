@@ -100,3 +100,20 @@ server.pid
 .claude/
 CLAUDE.md
 
+# === Project specific ===
+# AI 工具测试产生的文件
+ai_test/
+
+# 后端测试目录
+backend/tests/
+
+# Python 类型检查 / 代码检查缓存
+.mypy_cache/
+.ruff_cache/
+
+# 测试覆盖率输出
+coverage/
+
+# SQLite 数据库（instance 目录已忽略，此处兜底）
+*.sqlite3
+

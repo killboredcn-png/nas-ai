@@ -5,7 +5,7 @@ from app.tools.base import ToolRegistry
 
 
 # 导入其他工具模块，确保它们被注册
-from app.tools import datetime_tools, file_tools, user_confirm_tool, ask_user_tool
+from app.tools import datetime_tools, file_tools
 
 
 def get_all_tools():

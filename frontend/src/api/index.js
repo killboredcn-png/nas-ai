@@ -158,16 +158,23 @@ export const chatAPI = {
 }
 
 /**
- * 工具管理相关 API
+ * 技能管理相关 API
+ */
+export const skillsAPI = {
+  /**
+   * 获取技能列表（含下属工具）
+   */
+  getAll: () => request(`${API_BASE}/skills`),
+}
+
+/**
+ * 工具管理相关 API（兼容）
  */
 export const toolsAPI = {
-  /**
-   * 获取工具列表
-   */
   getAll: () => request(`${API_BASE}/tools`),
 }
 
-// 导出便捷函数
-export const getTools = toolsAPI.getAll;
+export const getSkills = skillsAPI.getAll
+export const getTools = toolsAPI.getAll
 
 

@@ -32,5 +32,3 @@ pytz>=2023.3
 # OpenAI (optional, for OpenAI SDK features)
 openai>=1.0.0
 
-# Vector Database
-chromadb>=0.4.0
