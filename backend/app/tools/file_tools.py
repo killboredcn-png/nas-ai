@@ -3,9 +3,33 @@ from datetime import datetime
 from .base import ToolRegistry
 
 
+def _list_dir_result_to_string(result, success):
+    if not success or result is None:
+        return result.get('error', '列举失败') if isinstance(result, dict) else str(result)
+    err = result.get('error')
+    if err:
+        return err
+    total = result.get('total', 0)
+    path = result.get('path', '')
+    items = result.get('items', [])
+    dirs = sum(1 for x in items if x.get('is_dir'))
+    files = total - dirs
+    lines = [f'目录 {path}：共 {total} 项（{dirs} 个文件夹，{files} 个文件）']
+    for i, x in enumerate(items[:15]):
+        name = x.get('name', '?')
+        size = x.get('size')
+        typ = '📁' if x.get('is_dir') else '📄'
+        sz = f' ({size} B)' if size is not None and not x.get('is_dir') else ''
+        lines.append(f'  {typ} {name}{sz}')
+    if len(items) > 15:
+        lines.append(f'  ... 还有 {len(items) - 15} 项')
+    return '\n'.join(lines)
+
+
 @ToolRegistry.register(
     name='list_directory',
     description='列举指定目录下的文件和子目录，返回名称、类型（文件/目录）、大小等信息',
+    result_to_string=_list_dir_result_to_string,
     parameters={
         'type': 'object',
         'properties': {

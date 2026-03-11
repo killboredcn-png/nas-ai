@@ -46,8 +46,11 @@ class ToolRegistry:
     _tools: Dict[str, Dict[str, Any]] = {}
     
     @classmethod
-    def register(cls, name: str, description: str = '', parameters: Dict[str, Any] = None):
-        """工具注册装饰器（用于函数）"""
+    def register(cls, name: str, description: str = '', parameters: Dict[str, Any] = None, result_to_string=None):
+        """
+        工具注册装饰器
+        result_to_string: 可选，将工具结果转为人类可读字符串 (result, success) -> str
+        """
         def decorator(func):
             cls._tools[name] = {
                 'func': func,
@@ -57,7 +60,8 @@ class ToolRegistry:
                     'type': 'object',
                     'properties': {},
                     'required': []
-                }
+                },
+                'result_to_string': result_to_string
             }
             return func
         return decorator

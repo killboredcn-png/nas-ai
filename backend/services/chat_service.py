@@ -4,6 +4,7 @@
 from typing import Any, Dict, List, Optional, Generator, Tuple
 from datetime import datetime, timezone
 import os
+import time
 import json
 import requests
 
@@ -12,7 +13,7 @@ from app.models.chat_session import ChatSession
 from app.models.chat_message import ChatMessage
 from app.models.system_context import SystemContext
 from app.models.base import db
-from app.tools import get_all_tools
+from app.tools import get_all_tools, get_tool
 from utils.logger import logger
 
 
@@ -178,6 +179,79 @@ def _get_conversation_history(
     return [{'role': msg.role, 'content': msg.content} for msg in messages]
 
 
+def _is_tool_call_content(content: str) -> bool:
+    """判断 content 是否为工具调用消息（支持旧格式 type 和新格式 t）"""
+    try:
+        if not content or not isinstance(content, str) or not content.strip().startswith('{'):
+            return False
+        j = json.loads(content)
+        return j.get('type') == 'tool_call' or j.get('t') == 'tc'
+    except Exception:
+        return False
+
+
+def _normalize_tool_call_for_display(j: Dict) -> Dict:
+    """将紧凑/旧格式转为前端展示格式：tool_name, result, error, summary(s)"""
+    if j.get('t') == 'tc':
+        return {
+            'type': 'tool_call',
+            'tool_name': j.get('n', ''),
+            'result': j.get('r'),
+            'error': j.get('e'),
+            'prompt': j.get('q'),
+            'summary': j.get('s')
+        }
+    return {**j, 'summary': j.get('s')}
+
+
+def merge_messages_for_display(messages: List[Dict]) -> List[Dict]:
+    """
+    将同一轮 AI 回复（文本+工具+文本）合并为单条消息，便于清晰展示。
+    返回格式中 assistant 消息的 content 可能为：
+    - 纯文本字符串
+    - 合并结构 {"t":"a","p":[{k,c},{k,n,r/e},...]} 其中 k=kind(text/tool), c=content, n=name, r=result, e=error
+    """
+    result = []
+    i = 0
+    while i < len(messages):
+        msg = messages[i]
+        role = msg.get('role', '')
+        content = msg.get('content', '')
+        if role == 'user':
+            result.append(msg)
+            i += 1
+            continue
+        if role != 'assistant':
+            result.append(msg)
+            i += 1
+            continue
+        parts = []
+        while i < len(messages) and messages[i].get('role') == 'assistant':
+            m = messages[i]
+            c = m.get('content') or ''
+            if _is_tool_call_content(c):
+                try:
+                    j = json.loads(c)
+                    norm = _normalize_tool_call_for_display(j)
+                    parts.append({'k': 'tool', 'n': norm.get('tool_name', ''), 'r': norm.get('result'), 'e': norm.get('error'), 'q': norm.get('prompt'), 's': norm.get('summary')})
+                except Exception:
+                    parts.append({'k': 'text', 'c': c})
+            else:
+                if c.strip():
+                    parts.append({'k': 'text', 'c': c})
+            i += 1
+        if not parts:
+            continue
+        first_msg = messages[i - len(parts)]
+        extra = {k: v for k, v in first_msg.items() if k not in ('role', 'content')}
+        if len(parts) == 1 and parts[0].get('k') == 'text':
+            result.append({'role': 'assistant', 'content': parts[0]['c'], **extra})
+        else:
+            merged = {'t': 'a', 'p': parts}
+            result.append({'role': 'assistant', 'content': json.dumps(merged, ensure_ascii=False), **extra})
+    return result
+
+
 def _save_message(
     session_id: int,
     model_id: int,
@@ -226,43 +300,28 @@ def _save_tool_call_result(
         result: 执行结果
         success: 是否成功
     """
-    # 使用结构化 JSON 格式记录工具调用和结果
-    content = {
-        'type': 'tool_call',
-        'tool_name': tool_name,
-        'arguments': arguments,
-        'success': success
-    }
-
-    # 交互工具：把 AI 的提问内容显式冗余保存一份，方便回看时直接知道“问了什么”
-    if tool_name == 'user_confirm':
-        content['prompt'] = {'message': (arguments or {}).get('message')}
-    elif tool_name == 'ask_user':
-        content['prompt'] = {
-            'question': (arguments or {}).get('question'),
-            'options': (arguments or {}).get('options')
-        }
-    
-    # 对于 user_confirm 工具，始终保存完整的用户确认结果
-    if tool_name == 'user_confirm' and isinstance(result, dict):
-        # 在 result 中加入 message，方便前端渲染
-        content['result'] = {
-            **result,
-            'message': (arguments or {}).get('message')
-        }
-        content['error'] = None
-    elif tool_name == 'ask_user' and isinstance(result, dict):
-        # 在 result 中加入 question 和 options，方便前端渲染
-        content['result'] = {
-            **result,
-            'question': (arguments or {}).get('question'),
-            'options': (arguments or {}).get('options')
-        }
-        content['error'] = None
+    args = arguments or {}
+    content = {'t': 'tc', 'n': tool_name}
+    if success:
+        if tool_name == 'user_confirm' and isinstance(result, dict):
+            content['r'] = {**result, 'message': args.get('message')}
+        elif tool_name == 'ask_user' and isinstance(result, dict):
+            content['r'] = {**result, 'question': args.get('question'), 'options': args.get('options')}
+        else:
+            content['r'] = result
     else:
-        # 其他工具的处理逻辑
-        content['result'] = result if success else None
-        content['error'] = result.get('error') if not success and isinstance(result, dict) else (result if not success else None)
+        content['e'] = result.get('error') if isinstance(result, dict) else (result if result else '执行失败')
+    if tool_name == 'user_confirm':
+        content['q'] = args.get('message')
+    elif tool_name == 'ask_user':
+        content['q'] = {'question': args.get('question'), 'options': args.get('options')}
+
+    tool_info = get_tool(tool_name)
+    if tool_info and callable(tool_info.get('result_to_string')):
+        try:
+            content['s'] = tool_info['result_to_string'](result, success)
+        except Exception as e:
+            logger.warning(f"工具 {tool_name} result_to_string 失败: {e}")
 
     _save_message(
         session_id=session_id,
@@ -694,6 +753,7 @@ def chat_stream_advanced(
             full_response = ""
             tool_calls = []
             chunk_count = 0
+            emitted_tool_call_ids = set()  # 已 yield 的 tool_call，避免重复
             
             for line in response.iter_lines():
                 if line:
@@ -743,6 +803,25 @@ def chat_stream_advanced(
                                             tool_calls[index]['function']['name'] = tc['function']['name']
                                         if 'arguments' in tc['function'] and tc['function']['arguments']:
                                             tool_calls[index]['function']['arguments'] += tc['function']['arguments']
+                                    
+                                    # 一旦该 tool_call 完整（有 id 和 name），立即 yield，保持与 content 的交错顺序
+                                    t = tool_calls[index]
+                                    cid = t.get('id', '')
+                                    tname = (t.get('function') or {}).get('name', '')
+                                    if cid and tname and cid not in emitted_tool_call_ids:
+                                        emitted_tool_call_ids.add(cid)
+                                        try:
+                                            tool_args = json.loads(t.get('function', {}).get('arguments', '{}') or '{}')
+                                        except json.JSONDecodeError:
+                                            tool_args = {}
+                                        logger.info(f"流式发送工具调用 - 工具：{tname}, 参数：{tool_args}")
+                                        yield {
+                                            'type': 'tool_call',
+                                            'call_id': cid,
+                                            'tool_name': tname,
+                                            'arguments': tool_args,
+                                            'session_id': session_id
+                                        }
                         
                         # 累积文本内容
                         content = delta.get('content', '')
@@ -768,38 +847,9 @@ def chat_stream_advanced(
                 final_response_content = full_response
                 break
             
-            # 有工具调用，处理工具
+            # 有工具调用，处理工具（tool_call 已在流中按顺序 yield，此处仅执行）
             logger.info(f"检测到 {len(tool_calls)} 个工具调用")
             all_tool_calls.extend(tool_calls)
-            
-            # 等待一小段时间，确保前面的 chunk 消息已经发送到前端
-            # 这样可以避免工具调用消息跑到 AI 文本前面
-            import time
-            if full_response:
-                logger.info(f"等待 chunk 消息发送完成 - 会话：{session_id}")
-                time.sleep(0.15)  # 150ms 延迟，确保顺序
-            
-            # 首先发送所有工具调用事件（不执行），让前端按顺序渲染
-            # 不要在此处遇到 user_confirm/ask_user 就 return，否则同轮的非交互工具不会被执行，且 API 会缺 tool 结果
-            for tool_call in tool_calls:
-                tool_name = tool_call.get('function', {}).get('name', '')
-                tool_args_str = tool_call.get('function', {}).get('arguments', '{}')
-                call_id = tool_call.get('id', '')
-                try:
-                    tool_args = json.loads(tool_args_str) if tool_args_str else {}
-                except json.JSONDecodeError:
-                    tool_args = {}
-                logger.info(f"发送工具调用事件 - 工具：{tool_name}, 参数：{tool_args}")
-                yield {
-                    'type': 'tool_call',
-                    'call_id': call_id,
-                    'tool_name': tool_name,
-                    'arguments': tool_args,
-                    'session_id': session_id
-                }
-            
-            # 所有工具调用事件都已发送，等待前端渲染完成
-            time.sleep(0.1)  # 100ms 等待前端渲染
             
             # 然后执行非交互式工具（按 call_id 去重，避免同一工具被重复执行）
             executed_tool_results = []
@@ -822,17 +872,24 @@ def chat_stream_advanced(
                 
                 logger.info(f"工具执行完成 - 工具：{tool_name}, 成功：{success}")
                 
-                # 等待一小段时间，确保 tool_call 消息已经发送到前端并渲染
+                summary = None
+                tool_info = get_tool(tool_name)
+                if tool_info and callable(tool_info.get('result_to_string')):
+                    try:
+                        summary = tool_info['result_to_string'](tool_result, success)
+                    except Exception as e:
+                        logger.warning(f"工具 {tool_name} result_to_string 失败: {e}")
+                
                 time.sleep(0.1)  # 100ms 延迟
                 
-                # 发送工具执行结果事件
                 yield {
                     'type': 'tool_result',
                     'call_id': call_id,
                     'tool_name': tool_name,
                     'result': tool_result,
                     'success': success,
-                    'session_id': session_id
+                    'session_id': session_id,
+                    'summary': summary
                 }
                 
                 executed_tool_results.append({
