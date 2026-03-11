@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Modal, Button } from 'antd';
-import { LeftOutlined, RightOutlined, CloseOutlined } from '@ant-design/icons';
+import { Modal, Button, Input, message } from 'antd';
+import { LeftOutlined, RightOutlined, CloseOutlined, SettingOutlined } from '@ant-design/icons';
 import './SkillManager.css';
-import { getSkills } from '../../api';
+import { getSkills, skillsAPI } from '../../api';
 
 const SkillManager = () => {
   const [skills, setSkills] = useState([]);
@@ -10,29 +10,34 @@ const SkillManager = () => {
   const [bookModalOpen, setBookModalOpen] = useState(false);
   const [selectedSkill, setSelectedSkill] = useState(null);
   const [currentPage, setCurrentPage] = useState(0);
+  const [configForm, setConfigForm] = useState({});
+  const [configSaving, setConfigSaving] = useState(false);
+  const [showConfigPanel, setShowConfigPanel] = useState(false);
   const contentScrollRef = useRef(null);
 
-  useEffect(() => {
-    const fetchSkills = async () => {
-      try {
-        setLoading(true);
-        const response = await getSkills();
-        if (response.success) {
-          setSkills(response.data || []);
-        }
-      } catch (error) {
-        console.error('获取技能列表失败:', error);
-      } finally {
-        setLoading(false);
+  const fetchSkills = async () => {
+    try {
+      setLoading(true);
+      const response = await getSkills();
+      if (response.success) {
+        setSkills(response.data || []);
       }
-    };
+    } catch (error) {
+      console.error('获取技能列表失败:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
 
+  useEffect(() => {
     fetchSkills();
   }, []);
 
   const openBook = (skill) => {
     setSelectedSkill(skill);
     setCurrentPage(0);
+    setConfigForm(skill?.config || {});
+    setShowConfigPanel(false);
     setBookModalOpen(true);
   };
 
@@ -49,6 +54,45 @@ const SkillManager = () => {
 
   const prevPage = () => {
     if (currentPage > 0) setCurrentPage((p) => p - 1);
+  };
+
+  // 技能配置：优先用 API 返回的 config_schema，Emby 等已知技能有 fallback
+  const knownConfigSchemas = {
+    emby: {
+      properties: {
+        server_url: { type: 'string', description: 'Emby 服务器地址，如 http://192.168.1.100:8096' },
+        api_key: { type: 'string', description: 'Emby API 密钥' },
+        user_id: { type: 'string', description: '可选，用于媒体库、最近添加等。不填则自动获取首个用户' },
+      },
+      required: ['server_url', 'api_key'],
+    },
+  };
+  const configSchema = selectedSkill?.config_schema?.properties
+    ? selectedSkill.config_schema
+    : selectedSkill?.slug && knownConfigSchemas[selectedSkill.slug]
+      ? knownConfigSchemas[selectedSkill.slug]
+      : null;
+  const hasConfigSchema = configSchema?.properties && Object.keys(configSchema.properties).length > 0;
+
+  const handleSaveConfig = async () => {
+    if (!selectedSkill?.id) return;
+    setConfigSaving(true);
+    try {
+      const res = await skillsAPI.update(selectedSkill.id, { config: configForm });
+      if (res.success) {
+        message.success('配置已保存');
+        setSelectedSkill(res.data);
+        setSkills((prev) => prev.map((s) => (s.id === res.data.id ? res.data : s)));
+      }
+    } catch (err) {
+      message.error(err.message || '保存失败');
+    } finally {
+      setConfigSaving(false);
+    }
+  };
+
+  const updateConfigField = (key, value) => {
+    setConfigForm((prev) => ({ ...prev, [key]: value }));
   };
 
   // 翻页时滚动到顶部，避免内容位置跳动
@@ -148,7 +192,12 @@ const SkillManager = () => {
             <div className="book-cover">
               <h3 className="book-title">{skill.name}</h3>
               <p className="book-desc">{skill.description}</p>
-              <span className="book-badge">{skill.tools?.length || 0} 个工具</span>
+              <div className="book-badges">
+                <span className="book-badge">{skill.tools?.length || 0} 个工具</span>
+                {(skill.config_schema?.properties || (skill.slug && knownConfigSchemas[skill.slug])) && (
+                  <span className="book-badge book-badge-config" title="可配置参数">⚙</span>
+                )}
+              </div>
             </div>
           </div>
         ))}
@@ -167,13 +216,50 @@ const SkillManager = () => {
         <div className="book-modal-inner">
           <div className="book-modal-header">
             <h2 className="book-modal-title">{selectedSkill?.name}</h2>
-            <Button
-              type="text"
-              icon={<CloseOutlined />}
-              onClick={closeBook}
-              className="book-modal-close"
-            />
+            <div className="book-modal-header-actions">
+              {hasConfigSchema && (
+                <Button
+                  type={showConfigPanel ? 'primary' : 'default'}
+                  icon={<SettingOutlined />}
+                  onClick={() => setShowConfigPanel((v) => !v)}
+                  size="small"
+                >
+                  配置
+                </Button>
+              )}
+              <Button
+                type="text"
+                icon={<CloseOutlined />}
+                onClick={closeBook}
+                className="book-modal-close"
+              />
+            </div>
           </div>
+
+          {showConfigPanel && hasConfigSchema && (
+            <div className="skill-config-panel">
+              <h4 className="skill-config-title">技能参数配置</h4>
+              <div className="skill-config-form">
+                {Object.entries(configSchema.properties).map(([key, schema]) => (
+                  <div key={key} className="skill-config-field">
+                    <label>
+                      {key}
+                      {configSchema.required?.includes(key) && <span className="required">*</span>}
+                    </label>
+                    <Input
+                      type={key.toLowerCase().includes('key') || key.toLowerCase().includes('password') ? 'password' : 'text'}
+                      placeholder={schema.description || key}
+                      value={configForm[key] ?? ''}
+                      onChange={(e) => updateConfigField(key, e.target.value)}
+                    />
+                  </div>
+                ))}
+                <Button type="primary" onClick={handleSaveConfig} loading={configSaving}>
+                  保存配置
+                </Button>
+              </div>
+            </div>
+          )}
 
           <div className="book-pages-container">
             <div className="book-page-paper" ref={contentScrollRef}>

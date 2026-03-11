@@ -187,6 +187,66 @@ class Tool(db.Model):
                     'required': ['path']
                 }
             },
+            {
+                'name': 'emby_get_server_info',
+                'description': '获取 Emby 媒体服务器信息，包括服务器名称、版本等',
+                'category': 'emby',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {},
+                    'required': []
+                }
+            },
+            {
+                'name': 'emby_search_media',
+                'description': '在 Emby 媒体库中搜索电影、剧集、音乐等，支持按关键词搜索',
+                'category': 'emby',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'search_term': {'type': 'string', 'description': '搜索关键词'},
+                        'include_item_types': {'type': 'string', 'description': '媒体类型：Movie、Series、Episode 等'},
+                        'limit': {'type': 'integer', 'description': '返回数量上限', 'default': 20}
+                    },
+                    'required': ['search_term']
+                }
+            },
+            {
+                'name': 'emby_list_libraries',
+                'description': '列出 Emby 所有媒体库（电影、剧集、音乐等）',
+                'category': 'emby',
+                'tool_type': 'general',
+                'parameters': {'type': 'object', 'properties': {}, 'required': []}
+            },
+            {
+                'name': 'emby_get_recently_added',
+                'description': '获取 Emby 最近添加的媒体',
+                'category': 'emby',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'include_item_types': {'type': 'string', 'description': '媒体类型过滤'},
+                        'limit': {'type': 'integer', 'description': '返回数量', 'default': 20}
+                    },
+                    'required': []
+                }
+            },
+            {
+                'name': 'emby_get_item_detail',
+                'description': '获取 Emby 中指定媒体项的详细信息',
+                'category': 'emby',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'item_id': {'type': 'string', 'description': '媒体项 ID'}
+                    },
+                    'required': ['item_id']
+                }
+            },
         ]
 
         # 检查表是否存在

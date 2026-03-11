@@ -62,6 +62,15 @@ def create_app() -> Flask:
                 if 'skill_id' not in cols:
                     db.session.execute(text('ALTER TABLE tool ADD COLUMN skill_id INTEGER'))
                     db.session.commit()
+            # 迁移：为已有 skill 表添加 config_schema、config（若不存在）
+            if inspector.has_table('skill'):
+                skill_cols = [c['name'] for c in inspector.get_columns('skill')]
+                if 'config_schema' not in skill_cols:
+                    db.session.execute(text('ALTER TABLE skill ADD COLUMN config_schema JSON'))
+                    db.session.commit()
+                if 'config' not in skill_cols:
+                    db.session.execute(text('ALTER TABLE skill ADD COLUMN config JSON'))
+                    db.session.commit()
         except Exception:
             pass
 
@@ -116,8 +125,9 @@ def create_app() -> Flask:
         """提供前端首页"""
         return send_from_directory(frontend_build_dir, 'index.html')
 
-    # 捕获所有未匹配的路由，返回前端页面（支持 React Router 的 history 模式）
-    @app.route('/<path:path>')
+    # 捕获所有未匹配的 GET 请求，返回前端页面（支持 React Router 的 history 模式）
+    # 仅 GET，避免拦截 API 的 PUT/POST/DELETE 等请求
+    @app.route('/<path:path>', methods=['GET'])
     def serve_static(path):
         """提供前端静态文件或返回首页"""
         # 检查是否是实际存在的静态文件

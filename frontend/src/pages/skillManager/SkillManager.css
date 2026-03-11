@@ -99,12 +99,23 @@
   overflow: hidden;
 }
 
+.book-badges {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+}
+
 .book-badge {
   font-size: 12px;
   color: var(--text-tertiary);
   background: var(--bg-secondary);
   padding: 4px 10px;
   border-radius: 12px;
+}
+
+.book-badge-config {
+  padding: 4px 8px;
 }
 
 /* 弹窗 - 固定尺寸 */
@@ -141,6 +152,12 @@
   margin: 0;
 }
 
+.book-modal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .book-modal-close {
   color: var(--text-secondary) !important;
   font-size: 16px;
@@ -149,6 +166,42 @@
 .book-modal-close:hover {
   color: var(--text-primary) !important;
   background: var(--hover-bg) !important;
+}
+
+/* 技能配置面板 */
+.skill-config-panel {
+  padding: 16px 20px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.skill-config-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 12px 0;
+}
+
+.skill-config-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 400px;
+}
+
+.skill-config-field label {
+  display: block;
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.skill-config-field label .required {
+  color: #ff4d4f;
+}
+
+.skill-config-field .ant-input {
+  width: 100%;
 }
 
 /* 内容区 - 固定高度，顶部对齐，翻页不跳动 */
