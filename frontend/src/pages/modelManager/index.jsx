@@ -55,6 +55,12 @@ function ModelManager() {
       form.resetFields()
       setEditingModel(null)
       message.success(editingModel ? '模型已更新' : '模型已添加')
+      // 若设置为当前使用，通知 Dashboard 和 Chat 同步
+      if (data?.model?.is_active) {
+        window.dispatchEvent(new CustomEvent('modelActivated', {
+          detail: { model: data.model }
+        }))
+      }
     } catch (err) {
       console.error('保存模型失败:', err)
       message.error(err.message || '保存失败，请重试')
@@ -74,9 +80,15 @@ function ModelManager() {
 
   const handleActivate = async (id) => {
     try {
-      await modelsAPI.activate(id)
+      const data = await modelsAPI.activate(id)
       fetchModels()
       message.success('模型已激活')
+      // 通知 Dashboard 和 Chat 同步更新当前模型
+      if (data?.model) {
+        window.dispatchEvent(new CustomEvent('modelActivated', {
+          detail: { model: data.model }
+        }))
+      }
     } catch (err) {
       console.error('激活模型失败:', err)
       message.error('激活失败')

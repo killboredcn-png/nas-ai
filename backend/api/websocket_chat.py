@@ -526,7 +526,7 @@ def _handle_tool_result(data: Dict[str, Any]):
                             
                             if 'tool_calls' in delta and delta['tool_calls']:
                                 has_more_tool_calls = True
-                                logger.info(f"检测到 AI 二次工具调用 - 会话：{session_id}, 工具数：{len(delta['tool_calls'])}")
+                                logger.debug(f"AI 二次工具调用 chunk - 会话：{session_id}, 工具数：{len(delta['tool_calls'])}")
                                 for tc in delta['tool_calls']:
                                     index = tc.get('index')
                                     if index is not None:
@@ -548,9 +548,11 @@ def _handle_tool_result(data: Dict[str, Any]):
                                     tool_name = tool_call.get('function', {}).get('name', '')
                                     if not call_id or not tool_name or call_id in emitted_stream_call_ids:
                                         continue
+                                    tool_args_str = tool_call.get('function', {}).get('arguments', '') or ''
+                                    if not tool_args_str:
+                                        continue  # arguments 为空时不能 emit，否则前端收不到 question/options
                                     try:
-                                        tool_args_str = tool_call.get('function', {}).get('arguments', '') or ''
-                                        tool_args = json.loads(tool_args_str) if tool_args_str else {}
+                                        tool_args = json.loads(tool_args_str)
                                         emitted_stream_call_ids.add(call_id)
                                         pending_tool_calls[call_id] = {
                                             'call_id': call_id,

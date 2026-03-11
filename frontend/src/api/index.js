@@ -61,6 +61,11 @@ export const modelsAPI = {
   getAll: () => request(`${API_BASE}/models`),
 
   /**
+   * 获取当前激活的模型（POST/GET 接口，作为模型状态唯一来源）
+   */
+  getActive: () => request(`${API_BASE}/models/active`),
+
+  /**
    * 创建模型
    * @param {object} data - 模型数据
    */
