@@ -546,25 +546,25 @@ def _handle_tool_result(data: Dict[str, Any]):
                                 for tool_call in stream_new_tool_calls:
                                     call_id = tool_call.get('id')
                                     tool_name = tool_call.get('function', {}).get('name', '')
-                                    tool_args_str = tool_call.get('function', {}).get('arguments', '{}')
                                     if not call_id or not tool_name or call_id in emitted_stream_call_ids:
                                         continue
-                                    emitted_stream_call_ids.add(call_id)
                                     try:
+                                        tool_args_str = tool_call.get('function', {}).get('arguments', '') or ''
                                         tool_args = json.loads(tool_args_str) if tool_args_str else {}
+                                        emitted_stream_call_ids.add(call_id)
+                                        pending_tool_calls[call_id] = {
+                                            'call_id': call_id,
+                                            'tool_name': tool_name,
+                                            'arguments': tool_args
+                                        }
+                                        _emit_with_sequence('tool:call', {
+                                            'call_id': call_id,
+                                            'tool_name': tool_name,
+                                            'arguments': tool_args,
+                                            'session_id': session_id
+                                        }, sequence_counter)
                                     except json.JSONDecodeError:
-                                        tool_args = {}
-                                    pending_tool_calls[call_id] = {
-                                        'call_id': call_id,
-                                        'tool_name': tool_name,
-                                        'arguments': tool_args
-                                    }
-                                    _emit_with_sequence('tool:call', {
-                                        'call_id': call_id,
-                                        'tool_name': tool_name,
-                                        'arguments': tool_args,
-                                        'session_id': session_id
-                                    }, sequence_counter)
+                                        pass  # arguments 尚未完整，等待后续 chunk
                                 continue
 
                             if content:
@@ -581,6 +581,30 @@ def _handle_tool_result(data: Dict[str, Any]):
                             continue
                         except Exception:
                             continue
+
+                # 流结束后，补发尚未 emit 的 tool_call（可能因 arguments 在流中未完整而延迟）
+                for tc in stream_new_tool_calls:
+                    call_id = tc.get('id')
+                    tool_name = tc.get('function', {}).get('name', '')
+                    if not call_id or not tool_name or call_id in emitted_stream_call_ids:
+                        continue
+                    try:
+                        args_str = tc.get('function', {}).get('arguments', '') or '{}'
+                        tool_args = json.loads(args_str) if args_str else {}
+                    except json.JSONDecodeError:
+                        tool_args = {}
+                    emitted_stream_call_ids.add(call_id)
+                    pending_tool_calls[call_id] = {
+                        'call_id': call_id,
+                        'tool_name': tool_name,
+                        'arguments': tool_args
+                    }
+                    _emit_with_sequence('tool:call', {
+                        'call_id': call_id,
+                        'tool_name': tool_name,
+                        'arguments': tool_args,
+                        'session_id': session_id
+                    }, sequence_counter)
 
                 # 流结束后若本轮流式中有 user_confirm/ask_user，再保存并挂起（此时 arguments 已收齐，避免下一轮请求格式错误）
                 has_interactive = any(

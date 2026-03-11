@@ -46,6 +46,7 @@ function Chat() {
   const streamStartTimeRef = useRef(null)
   const toolCallsRef = useRef({})  // 存储工具调用信息
   const activeModelRef = useRef(null)  // 保存 activeModel 的最新值，避免闭包问题
+  const sessionReceivedRef = useRef(false)  // 是否已从 Dashboard 收到会话，避免 fetchActiveModel 覆盖用户选择的模型
 
   // 同步更新 activeModelRef
   useEffect(() => {
@@ -379,6 +380,11 @@ function Chat() {
       const data = await modelsAPI.getAll()
       const active = data.models?.find(m => m.is_active)
       if (active) {
+        // 若已从 Dashboard 收到用户选择的会话（如切换会话后从其他页面返回），不要用 is_active 覆盖
+        if (sessionReceivedRef.current) {
+          sessionReceivedRef.current = false
+          return
+        }
         setActiveModel(active)
         const messagesData = await chatAPI.getMessages(active.id)
         const messages = messagesData.messages || []
@@ -386,10 +392,8 @@ function Chat() {
 
         // 如果有消息，获取对应的会话并通知 Dashboard 更新 activeSession
         if (messages.length > 0 && messages[0].session_id) {
-          // 查找会话列表中对应该会话的项
           const sessionId = messages[0].session_id
           setActiveSession({ id: sessionId, model_id: active.id })
-          // 通知 Dashboard 同步 activeSession 状态
           window.dispatchEvent(new CustomEvent('switchChatModel', {
             detail: {
               model: active,
@@ -414,9 +418,12 @@ function Chat() {
     if (state?.newSession) {
       console.log('[Chat] 从路由 state 恢复新会话:', state.newSession?.id)
       setActiveSession(state.newSession)
+      if (state.newSessionModel) {
+        sessionReceivedRef.current = true
+        setActiveModel(state.newSessionModel)
+      }
       setMessages([])
       toolCallsRef.current = {}
-      // 清除 state 避免刷新或返回时重复应用
       navigate(location.pathname, { replace: true, state: {} })
     }
   }, [location.pathname, location.state, navigate])
@@ -440,9 +447,10 @@ function Chat() {
 
     const handleSwitchModel = (event) => {
       const { model, session, messages: newMessages } = event.detail
+      if (model && session) sessionReceivedRef.current = true
       setActiveModel(model)
       setActiveSession(session || null)
-      setMessages(newMessages)
+      setMessages(newMessages ?? [])
       // 清空待处理的工具调用，避免会话切换后工具结果发送到错误的会话
       if (Object.keys(toolCallsRef.current).length > 0) {
         console.log('[Chat] 切换会话，清空待处理工具调用:', Object.keys(toolCallsRef.current).length)
@@ -450,11 +458,21 @@ function Chat() {
       }
     }
 
-    const handleNewChatEvent = (event) => {
-      const { session } = event.detail || {}
+    const handleNewChatEvent = async (event) => {
+      const { session, model } = event.detail || {}
       console.log('[Chat] 收到 newChat 事件:', { session, sessionId: session?.id })
-      // 从 Dashboard 来的新会话事件，直接执行，不检查当前会话是否有内容
+      if (model && session) sessionReceivedRef.current = true
       setActiveSession(session || null)
+      if (model) {
+        setActiveModel(model)
+      } else if (session?.model_id) {
+        // 兼容未传 model 的情况，从 API 获取
+        try {
+          const data = await modelsAPI.getAll()
+          const m = data.models?.find(x => x.id === session.model_id)
+          if (m) setActiveModel(m)
+        } catch {}
+      }
       setMessages([])
       setIsStreaming(false)
       streamingMessageRef.current = null
@@ -464,22 +482,27 @@ function Chat() {
     window.addEventListener('switchChatModel', handleSwitchModel)
     window.addEventListener('newChat', handleNewChatEvent)
 
+    // 挂载时请求 Dashboard 恢复当前会话（解决从其他页面返回聊天时模型被 is_active 覆盖的问题）
+    if (location.pathname.includes('/chat')) {
+      window.dispatchEvent(new CustomEvent('chatNeedSession'))
+    }
+
     return () => {
       window.removeEventListener('switchChatModel', handleSwitchModel)
       window.removeEventListener('newChat', handleNewChatEvent)
     }
-  }, [fetchActiveModel])
+  }, [fetchActiveModel, location.pathname])
 
   // 当路由变化到聊天页面时，重新获取模型和会话信息，确保历史会话列表同步
   useEffect(() => {
-    // 只在已经有活跃会话时跳过，避免重复获取
     if (activeSession) {
       console.log('[Chat] 已有活跃会话，跳过重新获取')
       return
     }
+    if (!location.pathname.includes('/chat')) return
     console.log('[Chat] 路由变化，重新获取模型和会话信息')
     fetchActiveModel()
-  }, [location.pathname])
+  }, [location.pathname, activeSession])
 
   useEffect(() => {
     scrollToBottom()
@@ -520,10 +543,15 @@ function Chat() {
     setMessages(prev => [...prev, userMsgObj, loadingPlaceholder])
     setWaitingForResponse(true)
 
-    // 使用 WebSocket 发送（优先用 ref 避免闭包拿到旧 session_id 导致会话错乱）
+    // 使用 WebSocket 发送（优先用 ref 避免闭包拿到旧 session_id/model_id 导致会话或模型错乱）
     const sessionIdToSend = activeSessionRef.current?.id ?? activeSession?.id
+    const modelIdToSend = activeModelRef.current?.id ?? activeModel?.id
+    if (!modelIdToSend) {
+      message.error('请先选择模型')
+      return
+    }
     try {
-      wsService.sendMessage(activeModel.id, userMsg, sessionIdToSend)
+      wsService.sendMessage(modelIdToSend, userMsg, sessionIdToSend)
     } catch (err) {
       console.error('WebSocket 发送失败:', err)
       setWaitingForResponse(false)

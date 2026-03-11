@@ -149,6 +149,32 @@ function Dashboard({ user, onLogout }) {
     }
   }, [])
 
+  // Chat 挂载时请求恢复当前会话，避免从其他页面返回时模型被 is_active 覆盖
+  useEffect(() => {
+    const handleChatNeedSession = async () => {
+      if (!activeSession || !activeModel) return
+      try {
+        const data = await chatAPI.getSessionMessages(activeSession.id)
+        const messages = data.messages || []
+        window.dispatchEvent(new CustomEvent('switchChatModel', {
+          detail: {
+            model: activeModel,
+            session: activeSession,
+            messages
+          }
+        }))
+      } catch (err) {
+        console.error('恢复会话失败:', err)
+      }
+    }
+
+    window.addEventListener('chatNeedSession', handleChatNeedSession)
+
+    return () => {
+      window.removeEventListener('chatNeedSession', handleChatNeedSession)
+    }
+  }, [activeSession, activeModel])
+
   const handleSelectSession = async (sessionId) => {
     try {
       console.log('Selecting session:', sessionId)
@@ -195,12 +221,12 @@ function Dashboard({ user, onLogout }) {
 
       setActiveSession(session)
 
-      // 通过路由 state 传递新会话，避免 Chat 未挂载时漏收 newChat 事件导致会话错乱
-      navigate('/chat', { state: { newSession: session } })
+      // 通过路由 state 传递新会话和模型，避免 Chat 未挂载时漏收 newChat 事件导致会话/模型错乱
+      navigate('/chat', { state: { newSession: session, newSessionModel: activeModel } })
 
-      // 通知聊天页面开始新会话（兼容已挂载场景）
+      // 通知聊天页面开始新会话（兼容已挂载场景，传递 model 确保使用正确模型）
       window.dispatchEvent(new CustomEvent('newChat', {
-        detail: { session: session }
+        detail: { session, model: activeModel }
       }))
       console.log('[Dashboard] 已发送 newChat 事件，会话 ID:', session?.id)
       message.success('新会话已创建')
