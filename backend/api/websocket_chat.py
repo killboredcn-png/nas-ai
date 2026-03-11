@@ -229,7 +229,8 @@ def _handle_chat_message(data: Dict[str, Any]):
                     'tool_name': event.get('tool_name'),
                     'result': event.get('result'),
                     'success': event.get('success'),
-                    'session_id': session_id
+                    'session_id': session_id,
+                    'summary': event.get('summary')
                 }, sequence_counter)
                 logger.info(f"已发送 tool:executed 事件 - 会话：{session_id}")
             
@@ -372,7 +373,10 @@ def _handle_tool_result(data: Dict[str, Any]):
             def _is_tool_result_assistant(msg):
                 try:
                     c = msg.get('content') or ''
-                    return msg.get('role') == 'assistant' and isinstance(c, str) and c.strip().startswith('{') and json.loads(c).get('type') == 'tool_call'
+                    if msg.get('role') != 'assistant' or not isinstance(c, str) or not c.strip().startswith('{'):
+                        return False
+                    j = json.loads(c)
+                    return j.get('type') == 'tool_call' or j.get('t') == 'tc'
                 except Exception:
                     return False
             # 去掉所有「工具结果」assistant，避免把 JSON 当正文发给 API；再取最后一条真实 assistant 作为 pre_tool 内容

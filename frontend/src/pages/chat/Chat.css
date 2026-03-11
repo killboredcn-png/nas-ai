@@ -227,6 +227,109 @@
   white-space: normal;
 }
 
+/* 内联工具展示：文本 + [工具名：结果] + 文本 */
+.assistant-merged-content {
+  display: block;
+}
+.tool-inline {
+  display: inline;
+  padding: 2px 8px;
+  margin: 0 4px;
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+  font-size: 0.95em;
+  color: var(--text-secondary);
+}
+.tool-inline-collapsible .tool-inline-toggle {
+  margin-left: 4px;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  font-size: 12px;
+}
+.tool-inline-collapsible .tool-inline-toggle:hover {
+  color: var(--text-secondary);
+}
+.tool-part-inline {
+  display: inline;
+  margin: 0 2px;
+  vertical-align: baseline;
+}
+
+/* 内联交互工具（与 tool-inline 风格一致） */
+.tool-interactive-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px 12px;
+  margin: 2px 4px;
+  background: var(--bg-tertiary);
+  border-radius: 6px;
+  font-size: 13px;
+  border: 1px solid var(--border-color);
+  vertical-align: middle;
+}
+.tool-interactive-confirm {
+  border-color: rgba(114, 46, 209, 0.35);
+  background: rgba(114, 46, 209, 0.05);
+}
+.tool-interactive-ask {
+  border-color: rgba(19, 194, 194, 0.35);
+  background: rgba(19, 194, 194, 0.05);
+}
+.tool-interactive-label {
+  color: var(--text-secondary);
+  font-weight: 500;
+  font-size: 13px;
+}
+.tool-interactive-msg {
+  color: var(--text-primary);
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tool-interactive-btns {
+  display: inline-flex;
+  gap: 6px;
+}
+.tool-interactive-btns .ant-btn-sm {
+  padding: 2px 12px;
+  font-size: 13px;
+}
+.tool-interactive-options {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.tool-interactive-options .ant-btn-sm {
+  padding: 2px 10px;
+  font-size: 13px;
+}
+.tool-interactive-input-row {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.tool-interactive-input-row .ant-input {
+  font-size: 13px;
+}
+
+.tool-inline-full {
+  display: block;
+  margin: 4px 0 0;
+  padding: 8px;
+  background: var(--bg-secondary);
+  border-radius: 4px;
+  white-space: pre-wrap;
+  font-size: 13px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
 .message-time {
   font-size: 12px;
   color: var(--text-tertiary);

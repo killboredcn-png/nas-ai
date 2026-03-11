@@ -1,9 +1,16 @@
 from .base import ToolRegistry
 
 
+def _ask_user_result_to_string(result, success):
+    if not success or result is None:
+        return '用户未回答'
+    return str(result.get('answer', result.get('response', '')) or '未填写')
+
+
 @ToolRegistry.register(
     name='ask_user',
     description='向用户提问，用户可以输入回答或选择选项',
+    result_to_string=_ask_user_result_to_string,
     parameters={
         'type': 'object',
         'properties': {
