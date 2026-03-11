@@ -1,9 +1,8 @@
 import { useState } from 'react'
-import { Button, Input, Collapse } from 'antd'
+import { Collapse } from 'antd'
 import { CheckCircleOutlined, CloseCircleOutlined, LoadingOutlined, ToolOutlined, DownOutlined, UpOutlined } from '@ant-design/icons'
 import './ToolCallDisplay.css'
 
-const { TextArea } = Input
 const { Panel } = Collapse
 
 /**
@@ -14,17 +13,19 @@ const { Panel } = Collapse
  * @param {string} props.status - 状态：'calling' | 'completed' | 'failed'
  * @param {any} props.result - 工具执行结果
  * @param {string} props.error - 错误信息
- * @param {Function} props.onConfirm - 用户确认回调（用于 user_confirm 工具）
- * @param {Function} props.onAnswer - 用户回答回调（用于 ask_user 工具）
  */
-function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result, error, onConfirm, onAnswer }) {
+function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result, error }) {
   const [isExpanded, setIsExpanded] = useState(false)
   const getToolDisplayName = (name) => {
     const toolNames = {
+      'skill_time': '时间技能',
+      'skill_file': '文件操作技能',
       'get_current_time': '获取当前时间',
       'list_directory': '列举目录',
-      'user_confirm': '用户确认',
-      'ask_user': '用户问答',
+      'read_file': '读取文件',
+      'write_file': '写入文件',
+      'move_file': '移动文件',
+      'create_file': '创建文件',
     }
     return toolNames[name] || name
   }
@@ -61,17 +62,6 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
     ))
   }
 
-  // 处理 user_confirm 工具的特殊显示
-  const isUserConfirm = toolName === 'user_confirm'
-  const confirmMessage = isUserConfirm ? (args?.message || '请确认') : null
-  const isConfirmWaiting = status === 'calling' && isUserConfirm
-
-  // 处理 ask_user 工具的特殊显示
-  const isAskUser = toolName === 'ask_user'
-  const askQuestion = isAskUser ? (args?.question || '请回答') : null
-  const askOptions = isAskUser ? (Array.isArray(args?.options) ? args.options : []) : []
-  const isAskWaiting = status === 'calling' && isAskUser
-
   // 获取状态文本
   const getStatusText = () => {
     switch (status) {
@@ -92,7 +82,7 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
   }
 
   return (
-    <div className={`tool-call-display ${status} ${isUserConfirm ? 'user-confirm' : ''} ${isAskUser ? 'ask-user' : ''}`}>
+    <div className={`tool-call-display ${status}`}>
       {/* 可折叠的头部 */}
       <div className="tool-call-header" onClick={toggleExpand}>
         <div className="tool-call-title">
@@ -121,98 +111,18 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
       >
         <Panel header="" key="content" className="tool-call-panel">
           <div className="tool-call-body">
-            {status === 'calling' && !isUserConfirm && !isAskUser && (
+            {status === 'calling' && (
               <div className="tool-call-status-text">
                 正在执行工具...
               </div>
             )}
 
-            {isUserConfirm && isConfirmWaiting && (
-              <div className="user-confirm-message">
-                <div className="confirm-text">{confirmMessage}</div>
-                <div className="confirm-buttons">
-                  <Button 
-                    type="primary" 
-                    onClick={() => onConfirm?.(true)}
-                    icon={<CheckCircleOutlined />}
-                  >
-                    同意
-                  </Button>
-                  <Button 
-                    danger 
-                    onClick={() => onConfirm?.(false)}
-                    icon={<CloseCircleOutlined />}
-                  >
-                    拒绝
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {isAskUser && isAskWaiting && (
-              <div className="ask-user-message">
-                <div className="ask-question">{askQuestion}</div>
-                {askOptions.length > 0 && (
-                  <div className="ask-options">
-                    <div className="options-title">请选择：</div>
-                    <div className="option-buttons">
-                      {askOptions.map((option, index) => (
-                        <Button
-                          key={index}
-                          onClick={() => onAnswer?.(option)}
-                          icon={<CheckCircleOutlined />}
-                        >
-                          {option}
-                        </Button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                <div className="ask-input">
-                  <div className="input-title">{askOptions.length > 0 ? '或输入回答：' : '请输入回答：'}</div>
-                  <TextArea
-                    rows={4}
-                    placeholder="请输入您的回答..."
-                    onPressEnter={(e) => {
-                      if (e.ctrlKey || e.metaKey) {
-                        const value = e.target.value.trim()
-                        if (value) {
-                          onAnswer?.(value)
-                        }
-                      }
-                    }}
-                    onBlur={(e) => {
-                      const value = e.target.value.trim()
-                      if (value && !askOptions.includes(value)) {
-                        onAnswer?.(value)
-                      }
-                    }}
-                  />
-                  <Button 
-                    type="primary" 
-                    onClick={(e) => {
-                      const textarea = e.target.previousSibling?.previousSibling || e.target.previousSibling
-                      const value = textarea?.value?.trim()
-                      if (value) {
-                        onAnswer?.(value)
-                      }
-                    }}
-                    style={{ marginTop: 8 }}
-                  >
-                    发送
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {!isUserConfirm && !isAskUser && (
-              <div className="tool-call-section">
+            <div className="tool-call-section">
                 <div className="tool-call-section-title">参数</div>
                 <div className="tool-call-args">
                   {formatArguments(args)}
                 </div>
               </div>
-            )}
 
             {status === 'completed' && result && (
               <div className="tool-call-section">

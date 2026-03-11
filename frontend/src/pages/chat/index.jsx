@@ -188,7 +188,11 @@ function Chat() {
           if (msg.isStreaming === true && msg.role === 'assistant') {
             let finalContent
             if (msg.parts?.length) {
-              finalContent = JSON.stringify({ t: 'a', p: msg.parts })
+              const parts = [...msg.parts]
+              if (data.content?.includes('系统：当前工具调用轮数超出')) {
+                parts.push({ k: 'text', c: '\n\n系统：当前工具调用轮数超出' })
+              }
+              finalContent = JSON.stringify({ t: 'a', p: parts })
             } else {
               finalContent = data.content || msg.content || ''
             }
@@ -208,14 +212,14 @@ function Chat() {
       window.dispatchEvent(new CustomEvent('refreshSessions', { detail: { skipFetch: true } }))
     }
 
-    const handleWsToolCall = (data) => {
+        const handleWsToolCall = (data) => {
       const { call_id, tool_name, arguments: args, session_id } = data
 
       if (tool_name === 'unknown') return
 
       const effectiveCallId = call_id || `temp-${Date.now()}`
       const existingToolCallIndex = messagesRef.current.findIndex(msg =>
-        msg.parts?.some(p => p.k === 'tool' && p.call_id === effectiveCallId)
+        msg.parts?.some(p => (p.k === 'tool' || p.k === 'text') && p.call_id === effectiveCallId)
       )
       if (existingToolCallIndex !== -1) return
 
@@ -229,6 +233,8 @@ function Chat() {
         error: null
       }
       toolCallsRef.current[effectiveCallId] = toolCall
+
+      const callingMarkdown = '> 执行中...\n\n'
 
       if (!streamingMessageRef.current) {
         streamingMessageRef.current = {
@@ -254,13 +260,9 @@ function Chat() {
         ref.content = ''
       }
       const toolPart = {
-        k: 'tool',
-        n: tool_name,
-        call_id: effectiveCallId,
-        a: args,
-        status: 'calling',
-        r: null,
-        e: null
+        k: 'text',
+        c: callingMarkdown,
+        call_id: effectiveCallId
       }
       ref.parts.push(toolPart)
       setMessages(prev => {
@@ -276,7 +278,7 @@ function Chat() {
     }
 
     const handleWsToolExecuted = (data) => {
-      const { call_id, tool_name, result, success, session_id, summary } = data
+      const { call_id, tool_name, result, success, session_id, summary, markdown } = data
       setWaitingForAiAfterTool(true)
 
       if (toolCallsRef.current[call_id]) {
@@ -302,32 +304,24 @@ function Chat() {
         }
       }
 
-      // 同步更新 streamingMessageRef.parts，避免后续 handleWsResponseChunk 用旧 ref 覆盖
+      const displayContent = markdown || (() => {
+        const text = summary || (success ? JSON.stringify(result) : (result?.error || '执行失败'))
+        return `> ${String(text).replace(/\n/g, '\n> ')}\n\n`
+      })()
+
       const streamingRef = streamingMessageRef.current
       if (streamingRef?.parts) {
-        const partIdx = streamingRef.parts.findIndex(p => p.k === 'tool' && p.call_id === call_id)
+        const partIdx = streamingRef.parts.findIndex(p => p.call_id === call_id)
         if (partIdx >= 0) {
-          streamingRef.parts[partIdx] = {
-            ...streamingRef.parts[partIdx],
-            status: success ? 'completed' : 'failed',
-            r: success ? result : null,
-            e: success ? null : (result?.error || '执行失败'),
-            s: summary
-          }
+          streamingRef.parts[partIdx] = { k: 'text', c: displayContent }
         }
       }
 
       setMessages(prev => prev.map(msg => {
-        const partIdx = msg.parts?.findIndex(p => p.k === 'tool' && p.call_id === call_id)
+        const partIdx = msg.parts?.findIndex(p => p.call_id === call_id)
         if (partIdx === undefined || partIdx < 0) return msg
         const newParts = [...(msg.parts || [])]
-        newParts[partIdx] = {
-          ...newParts[partIdx],
-          status: success ? 'completed' : 'failed',
-          r: success ? result : null,
-          e: success ? null : (result?.error || '执行失败'),
-          s: summary
-        }
+        newParts[partIdx] = { k: 'text', c: displayContent }
         return { ...msg, parts: newParts }
       }))
     }
@@ -562,121 +556,6 @@ function Chat() {
     }
   }
 
-  const handleUserConfirm = (callId, approved) => {
-    console.log('[Chat] 用户确认结果:', { callId, approved, currentSessionId: activeSession?.id })
-    
-    const toolCall = toolCallsRef.current[callId]
-    if (!toolCall) {
-      console.error('[Chat] 未找到工具调用:', callId)
-      return
-    }
-    
-    const result = {
-      approved,
-      response: approved ? '同意' : '拒绝',
-      message: toolCall.arguments?.message
-    }
-    
-    // 更新工具调用状态
-    toolCallsRef.current[callId] = {
-      ...toolCall,
-      status: 'completed',
-      result,
-      error: null
-    }
-    
-    const summary = approved ? '已同意' : '已拒绝'
-
-    // 同步更新 streamingMessageRef.parts，避免后续 handleWsResponseChunk 用旧 ref 覆盖
-    const streamingRef = streamingMessageRef.current
-    if (streamingRef?.parts) {
-      const partIdx = streamingRef.parts.findIndex(p => p.k === 'tool' && p.call_id === callId)
-      if (partIdx >= 0) {
-        streamingRef.parts[partIdx] = {
-          ...streamingRef.parts[partIdx],
-          status: 'completed',
-          r: result,
-          e: null,
-          s: summary
-        }
-      }
-    }
-
-    setMessages(prev => prev.map(msg => {
-      const partIdx = msg.parts?.findIndex(p => p.k === 'tool' && p.call_id === callId)
-      if (partIdx === undefined || partIdx < 0) return msg
-      const newParts = [...(msg.parts || [])]
-      newParts[partIdx] = { ...newParts[partIdx], status: 'completed', r: result, e: null, s: summary }
-      return { ...msg, parts: newParts }
-    }))
-    setWaitingForAiAfterTool(true)
-    try {
-      wsService.sendToolResult(callId, 'user_confirm', result, activeSessionRef.current?.id ?? toolCall.session_id, true)
-      console.log('[Chat] 已发送用户确认结果给后端，使用会话 ID:', activeSessionRef.current?.id ?? toolCall.session_id)
-    } catch (err) {
-      console.error('[Chat] 发送确认结果失败:', err)
-      message.error('发送确认结果失败')
-    }
-  }
-
-  const handleUserAnswer = (callId, answer) => {
-    console.log('[Chat] 用户回答结果:', { callId, answer })
-    
-    const toolCall = toolCallsRef.current[callId]
-    if (!toolCall) {
-      console.error('[Chat] 未找到工具调用:', callId)
-      return
-    }
-    
-    const result = {
-      answer,
-      response: answer,
-      question: toolCall.arguments?.question,
-      options: toolCall.arguments?.options
-    }
-    
-    // 更新工具调用状态
-    toolCallsRef.current[callId] = {
-      ...toolCall,
-      status: 'completed',
-      result,
-      error: null
-    }
-    
-    const summary = String(answer || result.response || '')
-
-    // 同步更新 streamingMessageRef.parts，避免后续 handleWsResponseChunk 用旧 ref 覆盖
-    const streamingRef = streamingMessageRef.current
-    if (streamingRef?.parts) {
-      const partIdx = streamingRef.parts.findIndex(p => p.k === 'tool' && p.call_id === callId)
-      if (partIdx >= 0) {
-        streamingRef.parts[partIdx] = {
-          ...streamingRef.parts[partIdx],
-          status: 'completed',
-          r: result,
-          e: null,
-          s: summary
-        }
-      }
-    }
-
-    setMessages(prev => prev.map(msg => {
-      const partIdx = msg.parts?.findIndex(p => p.k === 'tool' && p.call_id === callId)
-      if (partIdx === undefined || partIdx < 0) return msg
-      const newParts = [...(msg.parts || [])]
-      newParts[partIdx] = { ...newParts[partIdx], status: 'completed', r: result, e: null, s: summary }
-      return { ...msg, parts: newParts }
-    }))
-    setWaitingForAiAfterTool(true)
-    try {
-      wsService.sendToolResult(callId, 'ask_user', result, activeSessionRef.current?.id ?? toolCall.session_id, true)
-      console.log('[Chat] 已发送用户回答结果给后端，使用会话 ID:', activeSessionRef.current?.id ?? toolCall.session_id)
-    } catch (err) {
-      console.error('[Chat] 发送回答结果失败:', err)
-      message.error('发送回答结果失败')
-    }
-  }
-
   const handleNewChat = async (session) => {
     setActiveSession(session || null)
     setMessages([])
@@ -789,8 +668,6 @@ function Chat() {
                         <AssistantMessageContent
                           content={msg.parts ? JSON.stringify({ t: 'a', p: msg.parts }) : msg.content}
                           isStreaming={msg.isStreaming}
-                          onConfirm={handleUserConfirm}
-                          onAnswer={handleUserAnswer}
                         />
                         {(msg.loading || (waitingForAiAfterTool && msgIndex === messages.length - 1)) && (
                           <div className="typing-indicator">

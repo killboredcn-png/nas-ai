@@ -14,6 +14,7 @@ class Tool(db.Model):
     __tablename__ = 'tool'
 
     id = db.Column(db.Integer, primary_key=True)
+    skill_id = db.Column(db.Integer, db.ForeignKey('skill.id'), nullable=True, comment='所属技能 ID')
     name = db.Column(db.String(100), unique=True, nullable=False, comment='工具名称')
     description = db.Column(db.Text, nullable=True, comment='工具描述')
     category = db.Column(db.String(50), nullable=True, comment='工具分类')
@@ -36,6 +37,7 @@ class Tool(db.Model):
         """转换为字典"""
         return {
             'id': self.id,
+            'skill_id': self.skill_id,
             'name': self.name,
             'description': self.description,
             'category': self.category,
@@ -53,7 +55,7 @@ class Tool(db.Model):
             {
                 'name': 'get_current_time',
                 'description': '获取当前北京时间（Asia/Shanghai 时区）',
-                'category': 'system',
+                'category': 'time',
                 'tool_type': 'general',
                 'parameters': {
                     'type': 'object',
@@ -69,7 +71,7 @@ class Tool(db.Model):
             {
                 'name': 'list_directory',
                 'description': '列举指定目录下的文件和子目录，返回名称、类型（文件/目录）、大小等信息',
-                'category': 'system',
+                'category': 'file',
                 'tool_type': 'general',
                 'parameters': {
                     'type': 'object',
@@ -88,45 +90,101 @@ class Tool(db.Model):
                 }
             },
             {
-                'name': 'user_confirm',
-                'description': '向用户请求确认，用户可以选择同意或拒绝',
-                'category': 'user_interaction',
-                'tool_type': 'chat',
+                'name': 'read_file',
+                'description': '读取指定文件的文本内容',
+                'category': 'file',
+                'tool_type': 'general',
                 'parameters': {
                     'type': 'object',
                     'properties': {
-                        'message': {
+                        'path': {
                             'type': 'string',
-                            'description': '需要用户确认的消息内容',
-                            'required': True
+                            'description': '要读取的文件的完整路径'
+                        },
+                        'encoding': {
+                            'type': 'string',
+                            'description': '文件编码，默认为 utf-8',
+                            'default': 'utf-8'
                         }
                     },
-                    'required': ['message']
+                    'required': ['path']
                 }
             },
             {
-                'name': 'ask_user',
-                'description': '向用户提问，用户可以输入回答或选择选项',
-                'category': 'user_interaction',
-                'tool_type': 'chat',
+                'name': 'write_file',
+                'description': '向指定文件写入内容，若文件存在则覆盖',
+                'category': 'file',
+                'tool_type': 'general',
                 'parameters': {
                     'type': 'object',
                     'properties': {
-                        'question': {
+                        'path': {
                             'type': 'string',
-                            'description': '要向用户提出的问题',
-                            'required': True
+                            'description': '要写入的文件的完整路径'
                         },
-                        'options': {
-                            'type': 'array',
-                            'items': {
-                                'type': 'string'
-                            },
-                            'description': '可选的回答选项列表，用户可以从中选择',
-                            'required': False
+                        'content': {
+                            'type': 'string',
+                            'description': '要写入的文本内容'
+                        },
+                        'encoding': {
+                            'type': 'string',
+                            'description': '文件编码，默认为 utf-8',
+                            'default': 'utf-8'
                         }
                     },
-                    'required': ['question']
+                    'required': ['path', 'content']
+                }
+            },
+            {
+                'name': 'move_file',
+                'description': '移动或重命名文件/目录。支持批量：传入 operations 数组；或单次：传入 source 和 destination',
+                'category': 'file',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'source': {
+                            'type': 'string',
+                            'description': '单次移动时的源路径'
+                        },
+                        'destination': {
+                            'type': 'string',
+                            'description': '单次移动时的目标路径'
+                        },
+                        'operations': {
+                            'type': 'array',
+                            'description': '批量移动：每项为 {source, destination}',
+                            'items': {
+                                'type': 'object',
+                                'properties': {
+                                    'source': {'type': 'string'},
+                                    'destination': {'type': 'string'}
+                                },
+                                'required': ['source', 'destination']
+                            }
+                        }
+                    }
+                }
+            },
+            {
+                'name': 'create_file',
+                'description': '创建新文件或空目录',
+                'category': 'file',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'path': {
+                            'type': 'string',
+                            'description': '要创建的文件或目录的完整路径'
+                        },
+                        'is_directory': {
+                            'type': 'boolean',
+                            'description': '是否创建目录',
+                            'default': False
+                        }
+                    },
+                    'required': ['path']
                 }
             },
         ]

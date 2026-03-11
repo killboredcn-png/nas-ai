@@ -227,9 +227,15 @@
   white-space: normal;
 }
 
-/* 内联工具展示：文本 + [工具名：结果] + 文本 */
+/* 合并消息展示：后端输出 markdown，每个 part 单独一块 */
 .assistant-merged-content {
   display: block;
+}
+.assistant-merged-part {
+  margin: 6px 0;
+}
+.assistant-merged-part:first-child {
+  margin-top: 0;
 }
 .tool-inline {
   display: inline;
@@ -250,6 +256,42 @@
   font-size: 12px;
 }
 .tool-inline-collapsible .tool-inline-toggle:hover {
+  color: var(--text-secondary);
+}
+
+/* 技能查询结果 - 人类可读展示 */
+.tool-inline-wrapper {
+  display: inline;
+}
+.tool-inline-skill-query {
+  display: inline-block;
+  vertical-align: top;
+}
+.tool-inline-skill-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.tool-inline-skill-tools {
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: var(--bg-secondary);
+  border-radius: 6px;
+  border: 1px solid var(--border-color);
+  text-align: left;
+}
+.tool-inline-skill-tool-item {
+  font-size: 13px;
+  padding: 4px 0;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+.tool-inline-skill-tool-name {
+  font-family: monospace;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.tool-inline-skill-tool-desc {
   color: var(--text-secondary);
 }
 .tool-part-inline {

@@ -15,6 +15,7 @@ from config import Config
 from app.models.base import db
 from app.models.user import User
 from app.models.system_context import SystemContext
+from app.models.skill import Skill
 from app.models.tool import Tool
 
 from utils.logger import info
@@ -52,6 +53,17 @@ def create_app() -> Flask:
     # 创建数据库表并初始化
     with app.app_context():
         db.create_all()
+        # 迁移：为已有 tool 表添加 skill_id（若不存在）
+        try:
+            from sqlalchemy import text, inspect
+            inspector = inspect(db.engine)
+            if inspector.has_table('tool'):
+                cols = [c['name'] for c in inspector.get_columns('tool')]
+                if 'skill_id' not in cols:
+                    db.session.execute(text('ALTER TABLE tool ADD COLUMN skill_id INTEGER'))
+                    db.session.commit()
+        except Exception:
+            pass
 
         # 检查并创建 admin 用户
         admin_user = User.query.filter_by(username=Config.ADMIN_USERNAME).first()
@@ -76,12 +88,16 @@ def create_app() -> Flask:
         except Exception as e:
             info(f"初始化系统上下文跳过：{e}")
 
-    # 初始化工具（在表创建后）
+    # 初始化技能和工具（在表创建后，先工具后技能以关联）
     with app.app_context():
         try:
             Tool.init_system_tools()
         except Exception as e:
             info(f"初始化工具跳过：{e}")
+        try:
+            Skill.init_system_skills()
+        except Exception as e:
+            info(f"初始化技能跳过：{e}")
 
     # 注册蓝图
     app.register_blueprint(test.test_bp)

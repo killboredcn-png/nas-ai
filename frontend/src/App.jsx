@@ -6,7 +6,7 @@ import ModelManager from './pages/modelManager'
 import Chat from './pages/chat'
 import KnowledgeBaseManager from './pages/knowledgeBaseManager'
 import TaskConfig from './pages/taskConfig'
-import ToolManager from './pages/toolManager'
+import SkillManager from './pages/skillManager'
 import Dashboard from './components/Dashboard'
 import { authAPI } from './api'
 import { useTheme } from './context/ThemeContext'
@@ -74,7 +74,7 @@ function AppContent() {
           <Route path="models" element={<ModelManager />} />
           <Route path="knowledge-base" element={<KnowledgeBaseManager />} />
           <Route path="tasks" element={<TaskConfig />} />
-          <Route path="tools" element={<ToolManager />} />
+          <Route path="skills" element={<SkillManager />} />
         </Route>
       </Routes>
     </div>
