@@ -15,6 +15,7 @@ from app.models.system_context import SystemContext
 from app.models.base import db
 from app.tools import get_all_tools, get_tool
 from utils.logger import logger
+from utils.http_client import post_with_retry
 
 
 # 记忆文件路径
@@ -415,7 +416,7 @@ def chat_simple(
         
         logger.info(f"简单聊天请求 - 模型：{model.name}")
         
-        response = requests.post(
+        response = post_with_retry(
             f'{api_base}/chat/completions',
             headers=headers,
             json=payload,
@@ -726,7 +727,7 @@ def chat_stream_advanced(
             
             logger.info(f"AI 请求 - 模型：{model.name}, 会话：{session_id}, 轮次：{iteration}")
             
-            response = requests.post(
+            response = post_with_retry(
                 f'{api_base}/chat/completions',
                 headers=headers,
                 json=payload,

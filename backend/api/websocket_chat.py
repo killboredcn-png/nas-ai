@@ -11,6 +11,7 @@ from app.models.chat_message import ChatMessage
 from app.models.base import db
 from app.tools import get_all_tools, get_tool
 from utils.logger import logger
+from utils.http_client import post_with_retry
 from config import Config
 from services.chat_service import chat_stream_advanced
 
@@ -469,8 +470,8 @@ def _handle_tool_result(data: Dict[str, Any]):
 
             logger.info(f"发送工具结果给 AI - 会话：{session_id}, tool_calls 数：{len(ai_tool_calls)}, tool_results 数：{len(ACTIVE_CONNECTIONS[sid].get('tool_results', {}))}")
 
-            # 发送流式请求
-            response = requests.post(
+            # 发送流式请求（带重试，应对 DNS 等瞬时错误）
+            response = post_with_retry(
                 f'{api_base}/chat/completions',
                 headers=headers,
                 json=payload,
