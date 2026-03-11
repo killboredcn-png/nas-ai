@@ -811,20 +811,21 @@ def chat_stream_advanced(
                                     cid = t.get('id', '')
                                     tname = (t.get('function') or {}).get('name', '')
                                     if cid and tname and cid not in emitted_tool_call_ids:
-                                        try:
-                                            args_str = t.get('function', {}).get('arguments', '') or ''
-                                            tool_args = json.loads(args_str) if args_str else {}
-                                            emitted_tool_call_ids.add(cid)
-                                            logger.info(f"流式发送工具调用 - 工具：{tname}, 参数：{tool_args}")
-                                            yield {
-                                                'type': 'tool_call',
-                                                'call_id': cid,
-                                                'tool_name': tname,
-                                                'arguments': tool_args,
-                                                'session_id': session_id
-                                            }
-                                        except json.JSONDecodeError:
-                                            pass  # arguments 尚未完整，等待后续 chunk
+                                        args_str = t.get('function', {}).get('arguments', '') or ''
+                                        if args_str:
+                                            try:
+                                                tool_args = json.loads(args_str)
+                                                emitted_tool_call_ids.add(cid)
+                                                logger.info(f"流式发送工具调用 - 工具：{tname}, 参数：{tool_args}")
+                                                yield {
+                                                    'type': 'tool_call',
+                                                    'call_id': cid,
+                                                    'tool_name': tname,
+                                                    'arguments': tool_args,
+                                                    'session_id': session_id
+                                                }
+                                            except json.JSONDecodeError:
+                                                pass  # arguments 尚未完整，等待后续 chunk
                         
                         # 累积文本内容
                         content = delta.get('content', '')

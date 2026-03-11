@@ -121,15 +121,26 @@ function Dashboard({ user, onLogout }) {
     fetchModels()
     fetchSessions()
 
-    // Listen for refresh sessions event from Chat
     const handleRefreshSessions = () => {
       fetchSessions()
     }
+    const handleModelActivated = (event) => {
+      const { model } = event.detail || {}
+      if (model) {
+        setActiveModel(model)
+        setActiveSession(null)  // 切换模型后清空会话，避免显示旧会话
+        window.dispatchEvent(new CustomEvent('switchChatModel', {
+          detail: { model, session: null, messages: [] }
+        }))
+      }
+    }
 
     window.addEventListener('refreshSessions', handleRefreshSessions)
+    window.addEventListener('modelActivated', handleModelActivated)
 
     return () => {
       window.removeEventListener('refreshSessions', handleRefreshSessions)
+      window.removeEventListener('modelActivated', handleModelActivated)
     }
   }, [])
 
@@ -204,31 +215,23 @@ function Dashboard({ user, onLogout }) {
   }
 
   const handleNewChat = async () => {
-    if (!activeModel) {
-      message.warning('请先选择一个模型')
-      return
-    }
     try {
-      // 创建新会话
-      const data = await chatAPI.createSession(activeModel.id)
+      // 始终从 API 获取当前激活模型，避免使用本地 state（如选中历史会话后的 activeModel 会错）
+      const { model: activatedModel } = await modelsAPI.getActive()
+      if (!activatedModel) {
+        message.warning('请先在模型配置中激活一个模型')
+        return
+      }
+      const data = await chatAPI.createSession(activatedModel.id)
       const session = data.session
-      
-      console.log('[Dashboard] 创建新会话:', {
-        session,
-        sessionId: session?.id,
-        modelId: activeModel.id
-      })
 
+      setActiveModel(activatedModel)
       setActiveSession(session)
 
-      // 通过路由 state 传递新会话和模型，避免 Chat 未挂载时漏收 newChat 事件导致会话/模型错乱
-      navigate('/chat', { state: { newSession: session, newSessionModel: activeModel } })
-
-      // 通知聊天页面开始新会话（兼容已挂载场景，传递 model 确保使用正确模型）
+      navigate('/chat', { state: { newSession: session, newSessionModel: activatedModel } })
       window.dispatchEvent(new CustomEvent('newChat', {
-        detail: { session, model: activeModel }
+        detail: { session, model: activatedModel }
       }))
-      console.log('[Dashboard] 已发送 newChat 事件，会话 ID:', session?.id)
       message.success('新会话已创建')
       fetchSessions()
     } catch (err) {
