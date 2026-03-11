@@ -14,6 +14,12 @@ from app.models.chat_message import ChatMessage
 from app.models.system_context import SystemContext
 from app.models.base import db
 from app.tools import get_all_tools, get_tool
+from app.tools.skill_executor import (
+    build_skills_tools_schema,
+    execute_skill_tool,
+    is_skill_tool,
+    get_skill_slug_from_tool_name,
+)
 from utils.logger import logger
 from utils.http_client import post_with_retry
 
@@ -92,67 +98,39 @@ def _get_system_context() -> str:
 
 def _build_tools_schema() -> List[Dict[str, Any]]:
     """
-    构建工具函数 schema 列表，用于 AI 模型调用
-    
-    Returns:
-        工具函数 schema 列表
+    构建技能工具 schema 列表，用于 AI 模型调用
+    AI 只能看到技能，通过技能工具查询或执行下属工具
     """
-    tools_dict = get_all_tools()
-    tools_schema = []
-    
-    # 直接遍历工具字典
-    if isinstance(tools_dict, dict):
-        for tool_name, tool_info in tools_dict.items():
-            tool_dict = {
-                "type": "function",
-                "function": {
-                    "name": tool_info.get('name', ''),
-                    "description": tool_info.get('description', ''),
-                    "parameters": tool_info.get('parameters', {
-                        "type": "object",
-                        "properties": {},
-                        "required": []
-                    })
-                }
-            }
-            tools_schema.append(tool_dict)
-    
-    return tools_schema
+    return build_skills_tools_schema()
 
 
 def _execute_tool(tool_name: str, arguments: Dict[str, Any]) -> Tuple[bool, Any]:
     """
     执行工具函数
-    
-    Args:
-        tool_name: 工具名称
-        arguments: 工具参数
-        
-    Returns:
-        (success, result) 元组
+    支持技能工具（skill_xxx）和普通工具
     """
     try:
+        if is_skill_tool(tool_name):
+            slug = get_skill_slug_from_tool_name(tool_name)
+            action = arguments.get('action', 'query')
+            sub_tool = arguments.get('tool_name')
+            sub_args = arguments.get('arguments') or {}
+            success, result = execute_skill_tool(slug, action, sub_tool, sub_args)
+            logger.info(f"技能工具执行 - 技能：{slug}, action：{action}, 成功：{success}")
+            return success, result
+
         tools_dict = get_all_tools()
-        
-        # 获取工具信息
         tool_info = tools_dict.get(tool_name) if isinstance(tools_dict, dict) else None
-        
         if not tool_info:
             logger.warning(f"未找到工具：{tool_name}")
             return False, f"工具 '{tool_name}' 不存在"
-        
-        # 获取工具函数
         tool_func = tool_info.get('func')
         if not tool_func:
             logger.warning(f"工具 {tool_name} 没有关联的函数")
             return False, f"工具 '{tool_name}' 不可执行"
-        
-        # 执行工具函数
         result = tool_func(**arguments)
-        
         logger.info(f"工具执行成功 - 工具：{tool_name}, 结果：{result}")
         return True, result
-        
     except Exception as e:
         logger.error(f"工具执行失败 - 工具：{tool_name}, 错误：{str(e)}")
         return False, f"执行失败：{str(e)}"
@@ -205,12 +183,55 @@ def _normalize_tool_call_for_display(j: Dict) -> Dict:
     return {**j, 'summary': j.get('s')}
 
 
+def _tool_result_to_markdown(tool_name: str, result: Any, error: str, summary: str) -> str:
+    """
+    将工具执行结果转为 markdown 展示，由后端统一输出，前端直接渲染
+    不输出工具名（避免与 AI 前文重复），仅输出结果块，末尾留空行与后续内容分隔
+    """
+    MAX_LEN = 500
+
+    def _truncate(s: str, n: int = MAX_LEN) -> str:
+        if not s or len(s) <= n:
+            return s or ''
+        return s[:n] + '...'
+
+    text = summary if (summary and str(summary).strip()) else None
+    if text is None:
+        if error:
+            text = str(error)
+        elif result is None:
+            text = '执行中...'
+        elif isinstance(result, str):
+            text = result
+        elif isinstance(result, dict):
+            if result.get('skill') and isinstance(result.get('tools'), list):
+                tools = result['tools']
+                lines = [f"技能「{result.get('skill', '')}」下共有 {len(tools)} 个工具"]
+                for t in tools[:10]:
+                    lines.append(f"- **{t.get('name', '')}**：{t.get('description', '') or ''}")
+                if len(tools) > 10:
+                    lines.append(f"- ... 还有 {len(tools) - 10} 个")
+                text = '\n'.join(lines)
+            elif result.get('content'):
+                text = str(result['content'])
+            elif result.get('path'):
+                text = str(result['path'])
+            elif result.get('error'):
+                text = str(result['error'])
+            else:
+                text = json.dumps(result, ensure_ascii=False)
+        else:
+            text = str(result)
+
+    text = _truncate(str(text))
+    block = text.replace(chr(10), chr(10) + '> ')
+    return f"> {block}\n\n"
+
+
 def merge_messages_for_display(messages: List[Dict]) -> List[Dict]:
     """
     将同一轮 AI 回复（文本+工具+文本）合并为单条消息，便于清晰展示。
-    返回格式中 assistant 消息的 content 可能为：
-    - 纯文本字符串
-    - 合并结构 {"t":"a","p":[{k,c},{k,n,r/e},...]} 其中 k=kind(text/tool), c=content, n=name, r=result, e=error
+    后端直接输出 markdown 格式，前端只需渲染 markdown，不依赖前端特殊逻辑。
     """
     result = []
     i = 0
@@ -226,7 +247,8 @@ def merge_messages_for_display(messages: List[Dict]) -> List[Dict]:
             result.append(msg)
             i += 1
             continue
-        parts = []
+        md_parts = []
+        start_i = i
         while i < len(messages) and messages[i].get('role') == 'assistant':
             m = messages[i]
             c = m.get('content') or ''
@@ -234,22 +256,26 @@ def merge_messages_for_display(messages: List[Dict]) -> List[Dict]:
                 try:
                     j = json.loads(c)
                     norm = _normalize_tool_call_for_display(j)
-                    parts.append({'k': 'tool', 'n': norm.get('tool_name', ''), 'r': norm.get('result'), 'e': norm.get('error'), 'q': norm.get('prompt'), 's': norm.get('summary')})
+                    md = _tool_result_to_markdown(
+                        norm.get('tool_name', ''),
+                        norm.get('result'),
+                        norm.get('error'),
+                        norm.get('summary')
+                    )
+                    md_parts.append(md)
                 except Exception:
-                    parts.append({'k': 'text', 'c': c})
+                    if c.strip():
+                        md_parts.append(c)
             else:
                 if c.strip():
-                    parts.append({'k': 'text', 'c': c})
+                    md_parts.append(c)
             i += 1
-        if not parts:
+        if not md_parts:
             continue
-        first_msg = messages[i - len(parts)]
+        first_msg = messages[start_i]
         extra = {k: v for k, v in first_msg.items() if k not in ('role', 'content')}
-        if len(parts) == 1 and parts[0].get('k') == 'text':
-            result.append({'role': 'assistant', 'content': parts[0]['c'], **extra})
-        else:
-            merged = {'t': 'a', 'p': parts}
-            result.append({'role': 'assistant', 'content': json.dumps(merged, ensure_ascii=False), **extra})
+        merged_content = '\n\n'.join(md_parts)
+        result.append({'role': 'assistant', 'content': merged_content, **extra})
     return result
 
 
@@ -304,25 +330,36 @@ def _save_tool_call_result(
     args = arguments or {}
     content = {'t': 'tc', 'n': tool_name}
     if success:
-        if tool_name == 'user_confirm' and isinstance(result, dict):
-            content['r'] = {**result, 'message': args.get('message')}
-        elif tool_name == 'ask_user' and isinstance(result, dict):
-            content['r'] = {**result, 'question': args.get('question'), 'options': args.get('options')}
-        else:
-            content['r'] = result
+        content['r'] = result
     else:
         content['e'] = result.get('error') if isinstance(result, dict) else (result if result else '执行失败')
-    if tool_name == 'user_confirm':
-        content['q'] = args.get('message')
-    elif tool_name == 'ask_user':
-        content['q'] = {'question': args.get('question'), 'options': args.get('options')}
 
-    tool_info = get_tool(tool_name)
-    if tool_info and callable(tool_info.get('result_to_string')):
+    if is_skill_tool(tool_name):
         try:
-            content['s'] = tool_info['result_to_string'](result, success)
+            if success and isinstance(result, dict):
+                if 'tools' in result:
+                    content['s'] = f"技能 {result.get('skill', '')} 下共有 {len(result['tools'])} 个工具"
+                else:
+                    sub_tool = args.get('tool_name')
+                    if sub_tool:
+                        sub_info = get_tool(sub_tool)
+                        if sub_info and callable(sub_info.get('result_to_string')):
+                            content['s'] = sub_info['result_to_string'](result, success)
+                        else:
+                            content['s'] = str(result.get('content', result)) if result else '执行成功'
+                    else:
+                        content['s'] = str(result) if result else '执行成功'
+            else:
+                content['s'] = result.get('error', str(result)) if isinstance(result, dict) else str(result)
         except Exception as e:
-            logger.warning(f"工具 {tool_name} result_to_string 失败: {e}")
+            logger.warning(f"技能工具 {tool_name} result_to_string 失败: {e}")
+    else:
+        tool_info = get_tool(tool_name)
+        if tool_info and callable(tool_info.get('result_to_string')):
+            try:
+                content['s'] = tool_info['result_to_string'](result, success)
+            except Exception as e:
+                logger.warning(f"工具 {tool_name} result_to_string 失败: {e}")
 
     _save_message(
         session_id=session_id,
@@ -552,7 +589,7 @@ def chat_stream_advanced(
     enable_tools: bool = True,
     enable_memory: bool = True,
     max_history_messages: int = 20,
-    max_tool_iterations: int = 5
+    max_tool_iterations: int = 10
 ) -> Generator[Dict[str, Any], None, None]:
     """
     高级聊天函数（流式响应版本）
@@ -686,6 +723,7 @@ def chat_stream_advanced(
         final_response_content = ""
         all_tool_calls = []
         executed_tool_results = []
+        hit_iteration_limit = False
         
         while iteration < max_tool_iterations:
             iteration += 1
@@ -805,7 +843,7 @@ def chat_stream_advanced(
                                         if 'arguments' in tc['function'] and tc['function']['arguments']:
                                             tool_calls[index]['function']['arguments'] += tc['function']['arguments']
                                     
-                                    # 必须等 arguments 解析成功后再 yield，否则 ask_user 的 options 等参数会丢失
+                                    # 必须等 arguments 解析成功后再 yield
                                     # （流式响应中 arguments 分多个 chunk 逐步累积，过早发送会得到空/不完整参数）
                                     t = tool_calls[index]
                                     cid = t.get('id', '')
@@ -890,19 +928,39 @@ def chat_stream_advanced(
                     tool_args = json.loads(tool_args_str) if tool_args_str else {}
                 except json.JSONDecodeError:
                     tool_args = {}
-                if tool_name in ['user_confirm', 'ask_user']:
-                    continue
                 success, tool_result = _execute_tool(tool_name, tool_args)
                 
                 logger.info(f"工具执行完成 - 工具：{tool_name}, 成功：{success}")
                 
                 summary = None
-                tool_info = get_tool(tool_name)
-                if tool_info and callable(tool_info.get('result_to_string')):
+                if is_skill_tool(tool_name):
                     try:
-                        summary = tool_info['result_to_string'](tool_result, success)
+                        if success and isinstance(tool_result, dict):
+                            if 'tools' in tool_result:
+                                summary = f"技能 {tool_result.get('skill', '')} 下共有 {len(tool_result['tools'])} 个工具"
+                            else:
+                                sub_tool = tool_args.get('tool_name')
+                                if sub_tool:
+                                    sub_info = get_tool(sub_tool)
+                                    if sub_info and callable(sub_info.get('result_to_string')):
+                                        summary = sub_info['result_to_string'](tool_result, success)
+                                    else:
+                                        summary = str(tool_result.get('content', tool_result)) if tool_result else '执行成功'
+                                else:
+                                    summary = str(tool_result) if tool_result else '执行成功'
+                        else:
+                            summary = tool_result.get('error', str(tool_result)) if isinstance(tool_result, dict) else str(tool_result)
                     except Exception as e:
-                        logger.warning(f"工具 {tool_name} result_to_string 失败: {e}")
+                        logger.warning(f"技能工具 {tool_name} result_to_string 失败: {e}")
+                else:
+                    tool_info = get_tool(tool_name)
+                    if tool_info and callable(tool_info.get('result_to_string')):
+                        try:
+                            summary = tool_info['result_to_string'](tool_result, success)
+                        except Exception as e:
+                            logger.warning(f"工具 {tool_name} result_to_string 失败: {e}")
+                error_str = None if success else (tool_result.get('error') if isinstance(tool_result, dict) else str(tool_result))
+                markdown = _tool_result_to_markdown(tool_name, tool_result, error_str, summary)
                 
                 time.sleep(0.1)  # 100ms 延迟
                 
@@ -913,7 +971,8 @@ def chat_stream_advanced(
                     'result': tool_result,
                     'success': success,
                     'session_id': session_id,
-                    'summary': summary
+                    'summary': summary,
+                    'markdown': markdown
                 }
                 
                 executed_tool_results.append({
@@ -972,23 +1031,18 @@ def chat_stream_advanced(
                     )
                     logger.info(f"工具调用结果已保存 - 会话：{session_id}, 工具：{tool_result_item['tool_name']}")
             
-            # 若本轮含有 user_confirm/ask_user，需等待前端返回结果后再继续，此处先 return
-            has_interactive = any(
-                t.get('function', {}).get('name') in ['user_confirm', 'ask_user']
-                for t in tool_calls
-            )
-            if has_interactive:
-                logger.info("存在需用户交互的工具，等待前端返回结果后由 _handle_tool_result 继续")
-                return
-            
             # 更新 full_response 为工具执行后的响应（如果有的话）
             if full_response:
                 final_response_content = full_response
             
             # 继续下一轮循环，将工具结果作为上下文
+            if iteration >= max_tool_iterations and tool_calls:
+                hit_iteration_limit = True
+                logger.warning(f"已达最大工具调用轮次 {max_tool_iterations}，对话将结束（未获取 AI 最终总结）")
             
         # 保存最终响应（在多轮循环结束后）
         ai_msg = None
+        limit_msg = "\n\n系统：当前工具调用轮数超出" if hit_iteration_limit else ""
         
         # 如果有工具执行，最终响应应该在工具结果之后保存
         if executed_tool_results and final_response_content:
@@ -997,7 +1051,7 @@ def chat_stream_advanced(
                 session_id=session_id,
                 model_id=model_id,
                 role='assistant',
-                content=final_response_content
+                content=final_response_content + limit_msg
             )
             logger.info(f"AI 最终响应已保存 - 会话：{session_id}, 消息 ID: {ai_msg.id}")
         elif final_response_content:
@@ -1006,7 +1060,7 @@ def chat_stream_advanced(
                 session_id=session_id,
                 model_id=model_id,
                 role='assistant',
-                content=final_response_content
+                content=final_response_content + limit_msg
             )
             logger.info(f"AI 响应已保存 - 会话：{session_id}, 消息 ID: {ai_msg.id}")
         elif executed_tool_results:
@@ -1016,7 +1070,7 @@ def chat_stream_advanced(
                 session_id=session_id,
                 model_id=model_id,
                 role='assistant',
-                content=tool_summary
+                content=tool_summary + limit_msg
             )
             logger.info(f"工具执行摘要已保存 - 会话：{session_id}, 消息 ID: {ai_msg.id}")
         
@@ -1032,7 +1086,7 @@ def chat_stream_advanced(
         # 发送完整响应事件
         yield {
             'type': 'complete',
-            'content': final_response_content,
+            'content': (final_response_content or '') + limit_msg,
             'session_id': session_id,
             'message_id': ai_msg.id if ai_msg else None,
             'chunk_count': chunk_count

@@ -10,6 +10,7 @@ from app.models.chat_session import ChatSession
 from app.models.chat_message import ChatMessage
 from app.models.base import db
 from app.tools import get_all_tools, get_tool
+from app.tools.skill_executor import build_skills_tools_schema
 from utils.logger import logger
 from utils.http_client import post_with_retry
 from config import Config
@@ -231,7 +232,8 @@ def _handle_chat_message(data: Dict[str, Any]):
                     'result': event.get('result'),
                     'success': event.get('success'),
                     'session_id': session_id,
-                    'summary': event.get('summary')
+                    'summary': event.get('summary'),
+                    'markdown': event.get('markdown')
                 }, sequence_counter)
                 logger.info(f"已发送 tool:executed 事件 - 会话：{session_id}")
             
@@ -304,7 +306,7 @@ def _handle_tool_result(data: Dict[str, Any]):
             logger.warning(f"工具结果已处理过，跳过重复 - 调用 ID: {call_id}, 会话：{session_id}")
             return
 
-        # 从 pending 中取出工具调用参数（包含 user_confirm.message / ask_user.question 等），用于落库与回显
+        # 从 pending 中取出工具调用参数，用于落库与回显
         tool_arguments = {}
         if call_id in pending_tool_calls and isinstance(pending_tool_calls[call_id], dict):
             tool_arguments = pending_tool_calls[call_id].get('arguments') or {}
@@ -437,23 +439,8 @@ def _handle_tool_result(data: Dict[str, Any]):
                 'Authorization': f'Bearer {model.api_key}'
             }
 
-            # 构建工具 schema
-            tools_dict = get_all_tools()
-            tools_schema = []
-            for tool_name, tool_info in tools_dict.items():
-                tool = {
-                    "type": "function",
-                    "function": {
-                        "name": tool_info.get('name', ''),
-                        "description": tool_info.get('description', ''),
-                        "parameters": tool_info.get('parameters', {
-                            "type": "object",
-                            "properties": {},
-                            "required": []
-                        })
-                    }
-                }
-                tools_schema.append(tool)
+            # 构建技能工具 schema
+            tools_schema = build_skills_tools_schema()
 
             payload = {
                 'model': model.name,
@@ -607,46 +594,6 @@ def _handle_tool_result(data: Dict[str, Any]):
                         'arguments': tool_args,
                         'session_id': session_id
                     }, sequence_counter)
-
-                # 流结束后若本轮流式中有 user_confirm/ask_user，再保存并挂起（此时 arguments 已收齐，避免下一轮请求格式错误）
-                has_interactive = any(
-                    tc.get('function', {}).get('name') in ['user_confirm', 'ask_user']
-                    for tc in stream_new_tool_calls if tc.get('id') and tc.get('function', {}).get('name')
-                )
-                if has_interactive and stream_new_tool_calls:
-                    logger.info(f"流式结束，存在需用户交互的工具，保存并挂起 - 会话：{session_id}")
-                    if full_response:
-                        ai_msg = ChatMessage(
-                            session_id=session_id,
-                            model_id=model_id,
-                            role='assistant',
-                            content=full_response
-                        )
-                        db.session.add(ai_msg)
-                        chat_session = ChatSession.query.get(session_id)
-                        if chat_session:
-                            chat_session.updated_at = datetime.now(timezone.utc)
-                        db.session.commit()
-                    new_ai_tool_calls = [
-                        {'id': tc['id'], 'function': {'name': tc['function']['name'], 'arguments': tc['function'].get('arguments', '')}}
-                        for tc in stream_new_tool_calls if tc.get('id') and tc.get('function', {}).get('name')
-                    ]
-                    new_pending = {}
-                    for tc in stream_new_tool_calls:
-                        cid = tc.get('id')
-                        if not cid:
-                            continue
-                        name = tc.get('function', {}).get('name', '')
-                        args_str = tc.get('function', {}).get('arguments', '{}')
-                        try:
-                            args = json.loads(args_str) if args_str else {}
-                        except json.JSONDecodeError:
-                            args = {}
-                        new_pending[cid] = {'call_id': cid, 'tool_name': name, 'arguments': args}
-                    ACTIVE_CONNECTIONS[sid]['pending_tool_calls'] = new_pending
-                    ACTIVE_CONNECTIONS[sid]['ai_tool_calls'] = new_ai_tool_calls
-                    ACTIVE_CONNECTIONS[sid]['tool_results'] = {}
-                    return
 
                 # 保存 AI 响应
                 logger.info(f"AI 流式响应处理完成 - 会话：{session_id}, full_response 长度：{len(full_response)}, has_more_tool_calls: {has_more_tool_calls}, pending_tool_calls: {len(pending_tool_calls)}")
