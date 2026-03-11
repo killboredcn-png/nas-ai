@@ -162,9 +162,20 @@ export const chatAPI = {
  */
 export const skillsAPI = {
   /**
-   * 获取技能列表（含下属工具）
+   * 获取技能列表（含下属工具、配置 schema 和当前配置）
    */
   getAll: () => request(`${API_BASE}/skills`),
+
+  /**
+   * 更新技能（含 config 配置）
+   * @param {number} id - 技能 ID
+   * @param {object} data - 更新数据，如 { config: { server_url: '...', api_key: '...' } }
+   */
+  update: (id, data) =>
+    request(`${API_BASE}/skills/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
 }
 
 /**

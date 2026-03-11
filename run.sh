@@ -67,14 +67,10 @@ start_server() {
     source "$VENV_DIR/bin/activate"
     pip install -r requirements.txt
 
-    # 检查前端构建目录，不存在则构建
-    if [ ! -d "$PROJECT_ROOT/frontend/dist" ] || [ ! -f "$PROJECT_ROOT/frontend/dist/index.html" ]; then
-        echo -e "${YELLOW}前端未构建，开始构建...${NC}"
-        cd "$PROJECT_ROOT/frontend"
-        npm install --silent
-        npm run build
-        cd "$PROJECT_ROOT/backend"
-    fi
+    # 每次启动前自动构建前端，确保前端代码与后端一致
+    build_frontend
+    # 构建前端后会切回项目根目录，这里重新回到 backend 目录再启动后端
+    cd "$PROJECT_ROOT/backend"
 
     # 清除 Python 缓存
     echo -e "${BLUE}清除 Python 缓存...${NC}"

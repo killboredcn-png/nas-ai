@@ -106,7 +106,11 @@ def execute_skill_tool(skill_slug: str, action: str, tool_name: str = None, argu
         if not tool_func:
             return False, {"error": f"工具 {tool_name} 不可执行"}
         try:
-            result = tool_func(**(arguments or {}))
+            merged_args = dict(arguments or {})
+            # 注入技能配置，供需要配置的工具使用（如 Emby 的 server_url、api_key）
+            if skill.config:
+                merged_args['skill_config'] = skill.config
+            result = tool_func(**merged_args)
             return True, result
         except Exception as e:
             return False, {"error": str(e)}
