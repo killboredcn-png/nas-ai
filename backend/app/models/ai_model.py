@@ -16,6 +16,7 @@ class AIModel(db.Model):
     provider = db.Column(db.String(50), nullable=False)
     api_key = db.Column(db.String(256), nullable=False)
     api_base = db.Column(db.String(256), nullable=True)
+    avatar_url = db.Column(db.String(512), nullable=True)  # 模型头像 URL
     is_active = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
     updated_at = db.Column(
@@ -45,6 +46,7 @@ class AIModel(db.Model):
             'name': self.name,
             'provider': self.provider,
             'api_base': self.api_base,
+            'avatar_url': self.avatar_url,
             'is_active': self.is_active,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,

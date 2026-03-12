@@ -379,3 +379,40 @@
 .ask-input .ant-btn {
   width: 100%;
 }
+
+/* 移动端 */
+@media (max-width: 768px) {
+  .tool-call-header {
+    padding: 10px 12px;
+  }
+
+  .tool-call-title {
+    font-size: 13px;
+  }
+
+  .confirm-buttons {
+    flex-direction: column;
+  }
+
+  .confirm-buttons .ant-btn {
+    width: 100%;
+    min-width: unset;
+  }
+
+  .option-buttons {
+    flex-direction: column;
+  }
+
+  .option-buttons .ant-btn {
+    width: 100%;
+  }
+
+  .tool-interactive-inline {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .tool-interactive-msg {
+    max-width: 100%;
+  }
+}

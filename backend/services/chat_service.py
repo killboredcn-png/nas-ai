@@ -24,18 +24,13 @@ from utils.logger import logger
 from utils.http_client import post_with_retry
 
 
-# 记忆文件路径
-SOUL_MEMORY_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(__file__)),
-    'ai_memories',
-    'soul.md'
-)
-
-RULES_MEMORY_PATH = os.path.join(
-    os.path.dirname(os.path.dirname(__file__)),
-    'ai_memories',
-    'rules.md'
-)
+# 记忆文件路径（均在 workspace/ 下，AI 可读写，不提交 git）
+PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+WORKSPACE_DIR = os.path.join(PROJECT_ROOT, 'workspace')
+SOUL_MEMORY_PATH = os.path.join(WORKSPACE_DIR, 'soul.md')
+RULES_MEMORY_PATH = os.path.join(WORKSPACE_DIR, 'rules.md')
+MEMORY_LONG_TERM_PATH = os.path.join(WORKSPACE_DIR, 'MEMORY.md')
+MEMORY_DAILY_DIR = os.path.join(WORKSPACE_DIR, 'memory')
 
 
 def _load_soul_memory() -> str:
@@ -67,6 +62,51 @@ def _load_rules_memory() -> str:
                 return f.read().strip()
     except Exception as e:
         logger.warning(f"加载规则记忆文件失败：{e}")
+    return ""
+
+
+def _load_long_term_memory() -> str:
+    """
+    加载长期记忆 MEMORY.md（类似 OpenClaw 的精选记忆）
+    
+    Returns:
+        长期记忆内容字符串
+    """
+    try:
+        if os.path.exists(MEMORY_LONG_TERM_PATH):
+            with open(MEMORY_LONG_TERM_PATH, 'r', encoding='utf-8') as f:
+                return f.read().strip()
+    except Exception as e:
+        logger.warning(f"加载长期记忆失败：{e}")
+    return ""
+
+
+def _load_recent_daily_memories() -> str:
+    """
+    加载近期每日记忆（今天和昨天的 memory/YYYY-MM-DD.md）
+    
+    Returns:
+        近期每日记忆内容字符串
+    """
+    try:
+        if not os.path.isdir(MEMORY_DAILY_DIR):
+            return ""
+        from datetime import timedelta
+        now = datetime.now()
+        today = now.strftime('%Y-%m-%d')
+        yesterday = (now - timedelta(days=1)).strftime('%Y-%m-%d')
+        parts = []
+        for date_str in [yesterday, today]:
+            path = os.path.join(MEMORY_DAILY_DIR, f'{date_str}.md')
+            if os.path.exists(path):
+                with open(path, 'r', encoding='utf-8') as f:
+                    content = f.read().strip()
+                    if content:
+                        parts.append(f"### {date_str}\n{content}")
+        if parts:
+            return "\n\n".join(parts)
+    except Exception as e:
+        logger.warning(f"加载每日记忆失败：{e}")
     return ""
 
 
@@ -677,6 +717,23 @@ def chat_stream_advanced(
                     'content': f"# AI 沟通规则\n\n{rules_memory}"
                 })
                 logger.debug(f"已加载规则记忆，长度：{len(rules_memory)}")
+        
+        # 2.1 添加长期记忆与近期每日记忆（类似 OpenClaw）
+        if enable_memory:
+            long_term = _load_long_term_memory()
+            daily = _load_recent_daily_memories()
+            if long_term or daily:
+                parts = []
+                if long_term:
+                    parts.append(f"# 长期记忆\n\n{long_term}")
+                if daily:
+                    parts.append(f"# 近期每日记录\n\n{daily}")
+                if parts:
+                    system_messages.append({
+                        'role': 'system',
+                        'content': "\n\n".join(parts)
+                    })
+                    logger.debug(f"已加载长期/每日记忆")
         
         # 3. 添加系统上下文
         system_context = _get_system_context()

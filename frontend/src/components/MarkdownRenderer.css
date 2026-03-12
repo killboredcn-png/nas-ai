@@ -251,3 +251,26 @@
 .markdown-renderer > *:last-child {
   margin-bottom: 0 !important;
 }
+
+/* 移动端代码块 */
+@media (max-width: 768px) {
+  .markdown-renderer {
+    font-size: 14px;
+  }
+
+  .code-block-wrapper pre {
+    padding: 12px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .code-block-wrapper code {
+    font-size: 12px;
+  }
+
+  .markdown-renderer .table-wrapper {
+    margin-left: -8px;
+    margin-right: -8px;
+    max-width: calc(100% + 16px);
+  }
+}

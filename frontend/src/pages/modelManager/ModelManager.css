@@ -114,6 +114,29 @@
   justify-content: space-between;
   align-items: flex-start;
   margin-bottom: 12px;
+  gap: 12px;
+}
+
+.model-avatar-wrap {
+  flex-shrink: 0;
+}
+
+.model-card-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 8px;
+  object-fit: cover;
+  object-position: center;
+  background: transparent;
+  image-rendering: auto;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  display: block;
+}
+
+.model-info {
+  flex: 1;
+  min-width: 0;
 }
 
 .model-info h3 {
@@ -169,6 +192,70 @@
   min-width: 70px;
 }
 
+/* Model avatar upload in modal */
+.model-avatar-upload {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.model-avatar-preview {
+  width: 64px;
+  height: 64px;
+  border-radius: 8px;
+  cursor: pointer;
+  overflow: hidden;
+  border: 2px dashed var(--border-color);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 0.2s;
+  position: relative;
+  background: transparent;
+  isolation: isolate;
+  transform: translateZ(0);
+}
+
+.model-avatar-preview:hover {
+  border-color: #10a37f;
+}
+
+.model-avatar-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  position: absolute;
+  inset: 0;
+  image-rendering: auto;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.model-avatar-upload-hint {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  background: rgba(0, 0, 0, 0.5);
+  color: white;
+  font-size: 11px;
+  padding: 2px 0;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+.model-avatar-preview:hover .model-avatar-upload-hint {
+  opacity: 1;
+}
+
+.avatar-uploading {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
 /* Modal */
 .modal-actions {
   display: flex;
@@ -200,21 +287,38 @@
 
 /* Responsive */
 @media (max-width: 768px) {
+  .model-manager-container {
+    padding: 16px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+
   .model-header {
     flex-direction: column;
     align-items: stretch;
     gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .header-content h2 {
+    font-size: 20px;
   }
 
   .models-grid {
     grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .model-card {
+    padding: 16px;
   }
 
   .model-actions {
-    flex-direction: column;
+    flex-direction: row;
+    flex-wrap: wrap;
   }
 
   .model-actions button {
-    width: 100%;
+    flex: 1;
+    min-width: 70px;
   }
 }

@@ -45,3 +45,10 @@
 .status-text {
   font-weight: 500;
 }
+
+@media (max-width: 768px) {
+  .connection-status {
+    padding: 4px 10px;
+    font-size: 11px;
+  }
+}

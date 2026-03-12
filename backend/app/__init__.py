@@ -10,6 +10,7 @@ from api.auth import auth_bp
 from api.models import models_bp
 from api.chat import chat_bp
 from api.knowledge import knowledge_bp
+from api.upload import upload_bp
 
 from config import Config
 from app.models.base import db
@@ -71,6 +72,12 @@ def create_app() -> Flask:
                 if 'config' not in skill_cols:
                     db.session.execute(text('ALTER TABLE skill ADD COLUMN config JSON'))
                     db.session.commit()
+            # 迁移：为 ai_models 添加 avatar_url
+            if inspector.has_table('ai_models'):
+                ai_cols = [c['name'] for c in inspector.get_columns('ai_models')]
+                if 'avatar_url' not in ai_cols:
+                    db.session.execute(text('ALTER TABLE ai_models ADD COLUMN avatar_url VARCHAR(512)'))
+                    db.session.commit()
         except Exception:
             pass
 
@@ -108,16 +115,36 @@ def create_app() -> Flask:
         except Exception as e:
             info(f"初始化技能跳过：{e}")
 
-    # 注册蓝图
+    # 初始化 workspace（若 soul.md、rules.md 不存在则创建默认文件）
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+    workspace_dir = os.path.join(project_root, 'workspace')
+    try:
+        from workspace_defaults import init_workspace_if_needed
+        init_workspace_if_needed(workspace_dir)
+    except Exception as e:
+        info(f"初始化 workspace 跳过：{e}")
+
+    # 注册蓝图（knowledge 需在 catch-all 之前注册）
     app.register_blueprint(test.test_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(models_bp, url_prefix='/api')
     app.register_blueprint(chat_bp, url_prefix='/api')
-    app.register_blueprint(knowledge_bp, url_prefix='/api')
-    
+
     # 导入并注册工具管理蓝图
     from api.tools import tools_bp
     app.register_blueprint(tools_bp, url_prefix='/api')
+    app.register_blueprint(upload_bp, url_prefix='/api')
+
+    app.register_blueprint(knowledge_bp, url_prefix='/api')
+
+    # 头像静态文件服务（项目目录 uploads/avatars）
+    uploads_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), '..', 'uploads', 'avatars')
+    os.makedirs(uploads_dir, exist_ok=True)
+
+    @app.route('/uploads/avatars/<path:filename>', methods=['GET'])
+    def serve_avatar(filename):
+        """提供头像静态文件"""
+        return send_from_directory(uploads_dir, filename)
 
     # 提供前端静态文件服务 - 最后注册，确保能捕获所有未匹配路由
     @app.route('/')
@@ -126,10 +153,14 @@ def create_app() -> Flask:
         return send_from_directory(frontend_build_dir, 'index.html')
 
     # 捕获所有未匹配的 GET 请求，返回前端页面（支持 React Router 的 history 模式）
-    # 仅 GET，避免拦截 API 的 PUT/POST/DELETE 等请求
     @app.route('/<path:path>', methods=['GET'])
     def serve_static(path):
         """提供前端静态文件或返回首页"""
+        from flask import request, jsonify
+        req_path = (request.path or path or '').lstrip('/')
+        # /api 请求不应落入此处；若落入则返回 JSON 404（双重保险，避免返回 HTML）
+        if req_path.startswith('api'):
+            return jsonify({'error': '接口不存在'}), 404
         # 检查是否是实际存在的静态文件
         static_file_path = os.path.join(frontend_build_dir, path)
         if os.path.exists(static_file_path) and os.path.isfile(static_file_path):
