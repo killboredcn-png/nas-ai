@@ -3,6 +3,74 @@ from datetime import datetime
 from .base import ToolRegistry
 
 
+def _parse_allowed_dirs(config_str):
+    """
+    解析 allowed_dirs 配置，格式：每行 "路径 权限"，权限 r=只读，rw=读写
+    返回 [(normalized_path, 'r'|'rw'), ...]
+    """
+    if not config_str or not isinstance(config_str, str):
+        return []
+    result = []
+    for line in config_str.strip().splitlines():
+        line = line.strip()
+        if not line or line.startswith('#'):
+            continue
+        idx = line.rfind(' ')
+        if idx < 0:
+            continue
+        path_part, perm_part = line[:idx].strip(), line[idx:].strip().lower()
+        if not path_part or perm_part not in ('r', 'rw'):
+            continue
+        try:
+            abs_path = os.path.abspath(os.path.expanduser(path_part))
+            result.append((abs_path, perm_part))
+        except (OSError, ValueError):
+            continue
+    return result
+
+
+def _is_path_allowed(path: str, need_write: bool, allowed_dirs: list) -> tuple:
+    """
+    检查路径是否在允许的目录中
+    allowed_dirs: [(abs_path, 'r'|'rw'), ...]
+    返回 (allowed: bool, error_msg: str|None)
+    """
+    if not allowed_dirs:
+        return True, None
+    try:
+        expanded = os.path.expanduser(path)
+        if os.path.exists(expanded):
+            real_path = os.path.normpath(os.path.abspath(os.path.realpath(expanded)))
+        else:
+            real_path = os.path.normpath(os.path.abspath(expanded))
+    except (OSError, ValueError):
+        return False, f'路径无效：{path}'
+    required = 'rw' if need_write else 'r'
+    for allowed_path, perm in allowed_dirs:
+        if real_path == allowed_path or real_path.startswith(allowed_path + os.sep):
+            if required == 'r' and perm in ('r', 'rw'):
+                return True, None
+            if required == 'rw' and perm == 'rw':
+                return True, None
+            return False, f'路径 {path} 所在目录权限不足（需要 {required}，当前为 {perm}）'
+    return False, f'路径 {path} 不在允许的目录列表中'
+
+
+def _resolve_allowed_dirs(skill_config: dict) -> tuple:
+    """
+    从技能配置中解析 allowed_dirs
+    返回 (allowed_list, need_check)
+    need_check=True 表示需要校验（配置了 allowed_dirs），此时若 list 为空则拒绝所有
+    """
+    if not skill_config or not isinstance(skill_config, dict):
+        return [], False
+    raw = skill_config.get('allowed_dirs')
+    if raw is None or (isinstance(raw, str) and not raw.strip()):
+        return [], False
+    parsed = _parse_allowed_dirs(raw)
+    return parsed, True
+
+
 def _list_dir_result_to_string(result, success):
     if not success or result is None:
         return result.get('error', '列举失败') if isinstance(result, dict) else str(result)
@@ -46,31 +114,25 @@ def _list_dir_result_to_string(result, success):
         'required': ['path']
     }
 )
-def list_directory(path: str, include_hidden: bool = False) -> dict:
+def list_directory(path: str, include_hidden: bool = False, skill_config: dict = None) -> dict:
     """
     列举目录内容
-    
+
     Args:
         path: 目录路径
-        show_hidden: 是否显示隐藏文件
-        
+        include_hidden: 是否显示隐藏文件
+        skill_config: 技能配置，含 allowed_dirs 时进行路径校验
+
     Returns:
         包含文件和目录列表的字典
     """
-    # # 安全检查：限制访问范围
-    # allowed_prefixes = ['/volume1', '/volume2', '/share', '/tmp', '/home', '/Volumes/PortableSSD']
-    # is_allowed = any(path.startswith(prefix) for prefix in allowed_prefixes)
-    # is_allowed = True
-    # if not is_allowed and not path.startswith('/'):
-    #     # 相对路径，基于当前工作目录
-    #     path = os.path.abspath(path)
-    #     is_allowed = any(path.startswith(prefix) for prefix in allowed_prefixes)
-
-    # if not is_allowed:
-    #     return {
-    #         'error': f'不允许访问该路径：{path}',
-    #         'allowed_prefixes': allowed_prefixes
-    #     }
+    allowed, need_check = _resolve_allowed_dirs(skill_config)
+    if need_check:
+        if not allowed:
+            return {'error': '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
+        ok, err = _is_path_allowed(path, need_write=False, allowed_dirs=allowed)
+        if not ok:
+            return {'error': err}
 
     if not os.path.exists(path):
         return {'error': f'目录不存在：{path}'}
@@ -151,8 +213,15 @@ def _read_file_result_to_string(result, success):
         'required': ['path']
     }
 )
-def read_file(path: str, encoding: str = 'utf-8') -> dict:
+def read_file(path: str, encoding: str = 'utf-8', skill_config: dict = None) -> dict:
     """读取文件内容"""
+    allowed, need_check = _resolve_allowed_dirs(skill_config)
+    if need_check:
+        if not allowed:
+            return {'error': '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
+        ok, err = _is_path_allowed(path, need_write=False, allowed_dirs=allowed)
+        if not ok:
+            return {'error': err}
     if not os.path.exists(path):
         return {'error': f'文件不存在：{path}'}
     if not os.path.isfile(path):
@@ -202,8 +271,15 @@ def _write_file_result_to_string(result, success):
         'required': ['path', 'content']
     }
 )
-def write_file(path: str, content: str, encoding: str = 'utf-8') -> dict:
+def write_file(path: str, content: str, encoding: str = 'utf-8', skill_config: dict = None) -> dict:
     """写入文件内容"""
+    allowed, need_check = _resolve_allowed_dirs(skill_config)
+    if need_check:
+        if not allowed:
+            return {'error': '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
+        ok, err = _is_path_allowed(path, need_write=True, allowed_dirs=allowed)
+        if not ok:
+            return {'error': err}
     try:
         dir_path = os.path.dirname(path)
         if dir_path and not os.path.exists(dir_path):
@@ -261,9 +337,24 @@ def _move_file_result_to_string(result, success):
         }
     }
 )
-def move_file(source: str = None, destination: str = None, operations: list = None) -> dict:
+def move_file(source: str = None, destination: str = None, operations: list = None, skill_config: dict = None) -> dict:
     """移动或重命名文件/目录，支持批量"""
     import shutil
+
+    allowed, need_check = _resolve_allowed_dirs(skill_config)
+
+    def _check_move_paths(src, dst):
+        if not need_check:
+            return None
+        if not allowed:
+            return '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'
+        ok1, err1 = _is_path_allowed(src, need_write=True, allowed_dirs=allowed)
+        if not ok1:
+            return err1
+        ok2, err2 = _is_path_allowed(dst, need_write=True, allowed_dirs=allowed)
+        if not ok2:
+            return err2
+        return None
 
     if operations:
         done, failed = [], []
@@ -278,6 +369,10 @@ def move_file(source: str = None, destination: str = None, operations: list = No
                 continue
             if not os.path.exists(src):
                 failed.append({'source': src, 'error': f'源不存在：{src}'})
+                continue
+            path_err = _check_move_paths(src, dst)
+            if path_err:
+                failed.append({'source': src, 'error': path_err})
                 continue
             try:
                 shutil.move(src, dst)
@@ -294,6 +389,9 @@ def move_file(source: str = None, destination: str = None, operations: list = No
         return {'error': '请提供 source 和 destination，或 operations 数组'}
     if not os.path.exists(source):
         return {'error': f'源不存在：{source}'}
+    path_err = _check_move_paths(source, destination)
+    if path_err:
+        return {'error': path_err}
     try:
         shutil.move(source, destination)
         return {'source': source, 'destination': destination, 'success': True}
@@ -333,8 +431,15 @@ def _create_file_result_to_string(result, success):
         'required': ['path']
     }
 )
-def create_file(path: str, is_directory: bool = False) -> dict:
+def create_file(path: str, is_directory: bool = False, skill_config: dict = None) -> dict:
     """创建新文件或空目录"""
+    allowed, need_check = _resolve_allowed_dirs(skill_config)
+    if need_check:
+        if not allowed:
+            return {'error': '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
+        ok, err = _is_path_allowed(path, need_write=True, allowed_dirs=allowed)
+        if not ok:
+            return {'error': err}
     if os.path.exists(path):
         return {'error': f'路径已存在：{path}'}
     try:

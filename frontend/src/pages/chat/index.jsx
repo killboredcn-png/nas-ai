@@ -8,8 +8,6 @@ import {
   ToolOutlined,
   FileTextOutlined,
   EditOutlined,
-  RobotOutlined,
-  UserOutlined,
 } from '@ant-design/icons'
 import logo from '../../assets/logo.png'
 import './Chat.css'
@@ -435,6 +433,12 @@ function Chat() {
     }
     fetchUserAvatar()
 
+    const handleUserAvatarUpdated = (event) => {
+      const { avatar_url } = event.detail || {}
+      if (avatar_url) setUserAvatar(avatar_url)
+    }
+    window.addEventListener('userAvatarUpdated', handleUserAvatarUpdated)
+
     const handleSwitchModel = (event) => {
       const { model, session, messages: newMessages } = event.detail
       if (model && session) sessionReceivedRef.current = true
@@ -484,6 +488,7 @@ function Chat() {
     return () => {
       window.removeEventListener('switchChatModel', handleSwitchModel)
       window.removeEventListener('newChat', handleNewChatEvent)
+      window.removeEventListener('userAvatarUpdated', handleUserAvatarUpdated)
     }
   }, [fetchActiveModel, location.pathname])
 
@@ -647,13 +652,17 @@ function Chat() {
               <div key={msg.id} className={`message ${msg.role}`}>
                 <div className="message-avatar">
                   {msg.role === 'user' ? (
-                    userAvatar ? (
-                      <img src={userAvatar} alt="User" className="user-avatar-img" />
-                    ) : (
-                      <div className="user-avatar-icon">{userAvatar?.charAt(0).toUpperCase() || 'U'}</div>
-                    )
+                    <img
+                      src={userAvatar || '/default-user-avatar.png'}
+                      alt="User"
+                      className="user-avatar-img"
+                    />
                   ) : (
-                    <RobotOutlined />
+                    <img
+                      src={activeModel?.avatar_url || '/default-model-avatar.png'}
+                      alt=""
+                      className="model-avatar-img"
+                    />
                   )}
                 </div>
                 <div className="message-content">

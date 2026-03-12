@@ -364,6 +364,8 @@ def _handle_tool_result(data: Dict[str, Any]):
                 _get_conversation_history,
                 _load_soul_memory,
                 _load_rules_memory,
+                _load_long_term_memory,
+                _load_recent_daily_memories,
                 _get_system_context,
                 _build_tools_schema
             )
@@ -403,6 +405,19 @@ def _handle_tool_result(data: Dict[str, Any]):
                     'role': 'system',
                     'content': f"# AI 沟通规则\n\n{rules_memory}"
                 })
+            long_term = _load_long_term_memory()
+            daily = _load_recent_daily_memories()
+            if long_term or daily:
+                parts = []
+                if long_term:
+                    parts.append(f"# 长期记忆\n\n{long_term}")
+                if daily:
+                    parts.append(f"# 近期每日记录\n\n{daily}")
+                if parts:
+                    messages.append({
+                        'role': 'system',
+                        'content': "\n\n".join(parts)
+                    })
             messages.append({
                 'role': 'system',
                 'content': _get_system_context()

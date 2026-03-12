@@ -1,0 +1,24 @@
+{
+  "name": "NAS AI",
+  "short_name": "NAS AI",
+  "description": "智能存储管理系统",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#ffffff",
+  "theme_color": "#10a37f",
+  "icons": [
+    {
+      "src": "/logo.png",
+      "sizes": "819x759",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/logo.png",
+      "sizes": "819x759",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

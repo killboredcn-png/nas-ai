@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Button, Input, Select, Modal, message, Form } from 'antd'
-import { PlusOutlined, CheckOutlined } from '@ant-design/icons'
+import { PlusOutlined, CheckOutlined, CameraOutlined } from '@ant-design/icons'
 import './ModelManager.css'
 import { modelsAPI } from '../../api'
 
@@ -27,7 +27,9 @@ function ModelManager() {
   const [showModal, setShowModal] = useState(false)
   const [editingModel, setEditingModel] = useState(null)
   const [testingModel, setTestingModel] = useState(null)
+  const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [form] = Form.useForm()
+  const modelAvatarInputRef = useRef(null)
 
   useEffect(() => {
     fetchModels()
@@ -138,6 +140,35 @@ function ModelManager() {
     })
   }
 
+  const handleModelAvatarClick = () => modelAvatarInputRef.current?.click()
+  const handleModelAvatarChange = async (e) => {
+    const file = e.target.files?.[0]
+    if (!file || !editingModel) return
+    if (!file.type.startsWith('image/')) {
+      message.error('请选择图片文件')
+      return
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      message.error('头像大小不能超过 2MB')
+      return
+    }
+    e.target.value = ''
+    setUploadingAvatar(true)
+    try {
+      const data = await modelsAPI.uploadAvatar(editingModel.id, file)
+      setEditingModel({ ...editingModel, avatar_url: data.avatar_url })
+      fetchModels()
+      message.success('头像已更新')
+      if (data?.model?.is_active) {
+        window.dispatchEvent(new CustomEvent('modelActivated', { detail: { model: data.model } }))
+      }
+    } catch (err) {
+      message.error(err.message || '上传失败')
+    } finally {
+      setUploadingAvatar(false)
+    }
+  }
+
   return (
     <div className="model-manager-container">
       <div className="model-header">
@@ -176,6 +207,13 @@ function ModelManager() {
               className={`model-card ${model.is_active ? 'active' : ''}`}
             >
               <div className="model-card-header">
+                <div className="model-avatar-wrap">
+                  <img
+                    src={model.avatar_url || '/default-model-avatar.png'}
+                    alt=""
+                    className="model-card-avatar"
+                  />
+                </div>
                 <div className="model-info">
                   <h3>{model.name}</h3>
                   <span className="provider-badge">{model.provider}</span>
@@ -282,6 +320,28 @@ function ModelManager() {
           >
             <Input placeholder="https://api.openai.com/v1" type="url" />
           </Form.Item>
+
+          {editingModel && (
+            <Form.Item label="模型头像">
+              <div className="model-avatar-upload">
+                <input
+                  ref={modelAvatarInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/jpg,image/gif,image/webp"
+                  onChange={handleModelAvatarChange}
+                  style={{ display: 'none' }}
+                />
+                <div className="model-avatar-preview" onClick={handleModelAvatarClick}>
+                  <img
+                    src={editingModel.avatar_url || '/default-model-avatar.png'}
+                    alt=""
+                  />
+                  <span className="model-avatar-upload-hint">点击更换</span>
+                </div>
+                {uploadingAvatar && <span className="avatar-uploading">上传中...</span>}
+              </div>
+            </Form.Item>
+          )}
 
           <Form.Item
             label="添加后立即启用"

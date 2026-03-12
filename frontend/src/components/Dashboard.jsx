@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useLocation, Outlet } from 'react-router-dom'
 import {
   MessageOutlined,
@@ -11,7 +11,8 @@ import {
   BulbOutlined,
   CheckSquareOutlined,
   DeleteOutlined,
-  ClearOutlined
+  ClearOutlined,
+  UserOutlined
 } from '@ant-design/icons'
 import { Button, Dropdown, message, Popconfirm } from 'antd'
 import ThemeToggle from './ThemeToggle'
@@ -53,8 +54,12 @@ const MENU_ITEMS = [
   },
 ]
 
-function Dashboard({ user, onLogout }) {
+const MOBILE_BREAKPOINT = 768
+
+function Dashboard({ user, onLogout, onUserUpdate }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT)
   const [sessions, setSessions] = useState([])
   const [activeModel, setActiveModel] = useState(null)
   const [activeSession, setActiveSession] = useState(null)
@@ -74,10 +79,30 @@ function Dashboard({ user, onLogout }) {
 
   const isChatPage = getCurrentPageKey() === 'chat'
 
+  useEffect(() => {
+    const checkMobile = () => {
+      const mobile = window.innerWidth < MOBILE_BREAKPOINT
+      setIsMobile(mobile)
+      if (!mobile) setMobileSidebarOpen(false)
+    }
+    checkMobile()
+    window.addEventListener('resize', checkMobile)
+    return () => window.removeEventListener('resize', checkMobile)
+  }, [])
+
   const handleMenuClick = (item) => {
     if (!item.disabled) {
       navigate(item.path)
+      if (isMobile) setMobileSidebarOpen(false)
     }
+  }
+
+  const toggleMobileSidebar = () => {
+    setMobileSidebarOpen(prev => !prev)
+  }
+
+  const closeMobileSidebar = () => {
+    setMobileSidebarOpen(false)
   }
 
   const handleLogout = async () => {
@@ -87,6 +112,30 @@ function Dashboard({ user, onLogout }) {
     } catch (err) {
       console.error('登出失败:', err)
       onLogout()
+    }
+  }
+
+  const avatarInputRef = useRef(null)
+  const handleAvatarClick = () => avatarInputRef.current?.click()
+  const handleAvatarChange = async (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      message.error('请选择图片文件')
+      return
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      message.error('头像大小不能超过 2MB')
+      return
+    }
+    e.target.value = ''
+    try {
+      const data = await authAPI.uploadAvatar(file)
+      onUserUpdate?.(data.user)
+      message.success('头像已更新')
+      window.dispatchEvent(new CustomEvent('userAvatarUpdated', { detail: { avatar_url: data.avatar_url } }))
+    } catch (err) {
+      message.error(err.message || '上传失败')
     }
   }
 
@@ -297,15 +346,33 @@ function Dashboard({ user, onLogout }) {
 
   return (
     <div className="dashboard-layout">
+      {/* Mobile overlay */}
+      {isMobile && mobileSidebarOpen && (
+        <div
+          className="sidebar-overlay"
+          onClick={closeMobileSidebar}
+          aria-hidden="true"
+        />
+      )}
       {/* Sidebar */}
-      <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : 'expanded'}`}>
+      <aside className={`sidebar ${(isMobile && mobileSidebarOpen) ? 'expanded mobile-open' : sidebarCollapsed ? 'collapsed' : 'expanded'}`}>
         <div className="sidebar-header">
-          <Button
-            type="text"
-            className="collapse-btn"
-            icon={sidebarCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-          />
+          {!isMobile && (
+            <Button
+              type="text"
+              className="collapse-btn"
+              icon={sidebarCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+            />
+          )}
+          {isMobile && (
+            <Button
+              type="text"
+              className="collapse-btn mobile-close-btn"
+              icon={<MenuFoldOutlined />}
+              onClick={closeMobileSidebar}
+            />
+          )}
         </div>
 
         <nav className="sidebar-nav">
@@ -385,6 +452,15 @@ function Dashboard({ user, onLogout }) {
         {/* Header Bar */}
         <header className="header-bar">
           <div className="header-left">
+            {isMobile && (
+              <Button
+                type="text"
+                className="mobile-menu-btn"
+                icon={<MenuUnfoldOutlined />}
+                onClick={toggleMobileSidebar}
+                aria-label="打开菜单"
+              />
+            )}
             <div className="header-logo">
               <img src={logo} alt="NAS AI Logo" className="header-logo-img" />
               <span className="header-logo-text">NAS AI</span>
@@ -394,6 +470,12 @@ function Dashboard({ user, onLogout }) {
             <Dropdown
               menu={{
                 items: [
+                  {
+                    key: 'avatar',
+                    icon: <UserOutlined />,
+                    label: '修改头像',
+                    onClick: handleAvatarClick,
+                  },
                   {
                     key: 'logout',
                     icon: <LogoutOutlined />,
@@ -405,8 +487,19 @@ function Dashboard({ user, onLogout }) {
               trigger={['hover']}
             >
               <div className="user-info">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/jpg,image/gif,image/webp"
+                  onChange={handleAvatarChange}
+                  style={{ display: 'none' }}
+                />
                 <div className="user-avatar">
-                  {user?.username?.charAt(0).toUpperCase() || 'U'}
+                  <img
+                    src={user?.avatar_url || '/default-user-avatar.png'}
+                    alt=""
+                    className="user-avatar-img"
+                  />
                 </div>
                 <span className="user-name">{user?.username || 'User'}</span>
               </div>
@@ -416,7 +509,9 @@ function Dashboard({ user, onLogout }) {
         </header>
 
         <div className="content-wrapper">
-          <Outlet />
+          <div className="content-inner">
+            <Outlet />
+          </div>
         </div>
       </main>
     </div>

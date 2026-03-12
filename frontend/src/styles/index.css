@@ -40,11 +40,15 @@
 html, body {
   width: 100%;
   min-height: 100vh;
+  min-height: 100dvh;
   margin: 0;
   padding: 0;
   background: var(--bg-primary);
   color: var(--text-primary);
   transition: background-color 0.3s ease, color 0.3s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  overflow-x: hidden;
 }
 
 #root {
@@ -64,6 +68,17 @@ a:hover {
 
 button {
   font-family: inherit;
+}
+
+/* 触摸目标最小尺寸 (WCAG 2.1) */
+@media (max-width: 768px) {
+  .ant-btn {
+    min-height: 44px;
+  }
+
+  .ant-btn-sm {
+    min-height: 36px;
+  }
 }
 
 /* AntD overrides for dark theme */
@@ -116,4 +131,21 @@ button {
   background: var(--bg-secondary);
   color: var(--text-primary);
   border: 1px solid var(--border-color);
+}
+
+/* Modal 移动端全宽 */
+@media (max-width: 576px) {
+  .ant-modal {
+    max-width: calc(100vw - 32px) !important;
+    margin: 16px auto !important;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .ant-modal-content {
+    border-radius: 12px;
+  }
+
+  .ant-modal-body {
+    max-height: calc(80vh - 120px);
+  }
 }

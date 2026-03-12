@@ -12,7 +12,8 @@ import {
   message,
   Typography,
   Empty,
-  Spin
+  Spin,
+  Select
 } from 'antd'
 import {
   EditOutlined,
@@ -21,7 +22,8 @@ import {
   DeleteOutlined,
   ReloadOutlined,
   FileTextOutlined,
-  SettingOutlined
+  SettingOutlined,
+  BookOutlined
 } from '@ant-design/icons'
 import './index.css'
 import MarkdownRenderer from '../../components/MarkdownRenderer'
@@ -29,10 +31,8 @@ import MarkdownRenderer from '../../components/MarkdownRenderer'
 const { Title } = Typography
 const { TextArea } = Input
 
-// 使用相对路径，自动适配当前访问的后端地址
 const API_BASE = '/api'
 
-// 通用请求函数，自动携带 cookie
 async function request(url, options = {}) {
   const defaultOptions = {
     credentials: 'include',
@@ -40,25 +40,57 @@ async function request(url, options = {}) {
       'Content-Type': 'application/json',
     },
   }
-  
+
   const response = await fetch(url, { ...defaultOptions, ...options })
-  const data = await response.json()
-  
-  if (!response.ok) {
-    throw new Error(data.error || '请求失败')
+  const contentType = response.headers.get('content-type') || ''
+  let data
+  try {
+    if (contentType.includes('application/json')) {
+      data = await response.json()
+    } else {
+      const text = await response.text()
+      if (text && text.trim().startsWith('<')) {
+        throw new Error('接口返回了 HTML 而非 JSON，请确认后端服务已正确启动且 API 路由正常')
+      }
+      try {
+        data = JSON.parse(text)
+      } catch {
+        throw new Error(text?.slice(0, 100) || '解析响应失败')
+      }
+    }
+  } catch (err) {
+    if (err.message?.includes('HTML') || err.message?.includes('接口返回')) throw err
+    throw new Error(err.message || '解析响应失败')
   }
-  
+
+  if (!response.ok) {
+    throw new Error(data?.error || '请求失败')
+  }
+
   return data
 }
+
+// workspace 文件配置
+const WORKSPACE_FILE_TABS = [
+  { key: 'soul', path: 'soul.md', label: 'AI 身份', icon: FileTextOutlined },
+  { key: 'rules', path: 'rules.md', label: '沟通规则', icon: BookOutlined },
+  { key: 'memory', path: 'MEMORY.md', label: '长期记忆', icon: BookOutlined },
+]
 
 function KnowledgeBaseManager() {
   const [activeTab, setActiveTab] = useState('soul')
   const [loading, setLoading] = useState(false)
-  
-  // AI 身份配置
-  const [soulContent, setSoulContent] = useState('')
-  const [editingSoul, setEditingSoul] = useState(false)
-  const [savingSoul, setSavingSoul] = useState(false)
+
+  // workspace 文件
+  const [workspaceFiles, setWorkspaceFiles] = useState([])
+  const [currentFileContent, setCurrentFileContent] = useState('')
+  const [currentFilePath, setCurrentFilePath] = useState('soul.md')
+  const [editingFile, setEditingFile] = useState(false)
+  const [savingFile, setSavingFile] = useState(false)
+
+  // 每日记忆：可选编辑 memory/YYYY-MM-DD.md，默认 MEMORY.md
+  const [dailyMemoryPath, setDailyMemoryPath] = useState('MEMORY.md')
+  const [dailyMemoryOptions, setDailyMemoryOptions] = useState([])
 
   // 系统上下文
   const [contexts, setContexts] = useState([])
@@ -66,44 +98,75 @@ function KnowledgeBaseManager() {
   const [editingContext, setEditingContext] = useState(null)
   const [contextForm] = Form.useForm()
 
-  // 加载数据
-  useEffect(() => {
-    if (activeTab === 'soul') {
-      loadSoul()
-    } else {
-      loadContexts()
-    }
-  }, [activeTab])
+  // 根据 activeTab 确定当前文件路径
+  const getCurrentPath = () => {
+    if (activeTab === 'soul') return 'soul.md'
+    if (activeTab === 'rules') return 'rules.md'
+    if (activeTab === 'memory') return dailyMemoryPath
+    return 'soul.md'
+  }
 
-  // 加载 AI 身份配置
-  const loadSoul = async () => {
+  // 加载 workspace 文件列表
+  const loadWorkspaceFiles = async () => {
+    try {
+      const data = await request(`${API_BASE}/knowledge/workspace_files`)
+      setWorkspaceFiles(data.files || [])
+      const daily = (data.files || []).filter(f => f.path.startsWith('memory/'))
+      setDailyMemoryOptions(daily)
+    } catch (err) {
+      console.error('加载 workspace 文件列表失败:', err)
+      message.error(err.message || '加载失败')
+    }
+  }
+
+  // 加载当前文件内容
+  const loadCurrentFile = async () => {
+    const path = getCurrentPath()
     setLoading(true)
     try {
-      const data = await request(`${API_BASE}/knowledge/soul`)
-      setSoulContent(data.content)
+      const data = await request(`${API_BASE}/knowledge/workspace_file?path=${encodeURIComponent(path)}`)
+      setCurrentFileContent(data.content ?? '')
+      setCurrentFilePath(path)
     } catch (err) {
-      console.error('加载 soul.md 失败:', err)
+      console.error('加载文件失败:', err)
       message.error(err.message || '加载失败')
+      setCurrentFileContent('')
     } finally {
       setLoading(false)
     }
   }
 
-  // 保存 AI 身份配置
-  const saveSoul = async () => {
-    setSavingSoul(true)
+  useEffect(() => {
+    if (['soul', 'rules', 'memory'].includes(activeTab)) {
+      loadWorkspaceFiles()
+    }
+  }, [activeTab])
+
+  useEffect(() => {
+    if (['soul', 'rules', 'memory'].includes(activeTab)) {
+      loadCurrentFile()
+    } else {
+      loadContexts()
+    }
+  }, [activeTab, dailyMemoryPath])
+
+  // 保存当前文件
+  const saveCurrentFile = async () => {
+    const path = getCurrentPath()
+    setSavingFile(true)
     try {
-      const data = await request(`${API_BASE}/knowledge/soul`, {
+      await request(`${API_BASE}/knowledge/workspace_file`, {
         method: 'PUT',
-        body: JSON.stringify({ content: soulContent })
+        body: JSON.stringify({ path, content: currentFileContent ?? '' })
       })
-      message.success('AI 身份配置已更新')
-      setEditingSoul(false)
+      message.success('已保存')
+      setEditingFile(false)
+      loadWorkspaceFiles()
     } catch (err) {
-      console.error('保存 soul.md 失败:', err)
+      console.error('保存失败:', err)
       message.error(err.message || '保存失败')
     } finally {
-      setSavingSoul(false)
+      setSavingFile(false)
     }
   }
 
@@ -121,7 +184,6 @@ function KnowledgeBaseManager() {
     }
   }
 
-  // 打开新建/编辑弹窗
   const openContextModal = (record = null) => {
     if (record) {
       setEditingContext(record)
@@ -136,16 +198,15 @@ function KnowledgeBaseManager() {
     setContextModalVisible(true)
   }
 
-  // 保存系统上下文
   const saveContext = async () => {
     try {
       const values = await contextForm.validateFields()
-      const url = editingContext ?
-        `${API_BASE}/knowledge/contexts/${editingContext.id}` :
-        `${API_BASE}/knowledge/contexts`
+      const url = editingContext
+        ? `${API_BASE}/knowledge/contexts/${editingContext.id}`
+        : `${API_BASE}/knowledge/contexts`
       const method = editingContext ? 'PUT' : 'POST'
 
-      const data = await request(url, {
+      await request(url, {
         method,
         body: JSON.stringify(values)
       })
@@ -158,14 +219,13 @@ function KnowledgeBaseManager() {
     }
   }
 
-  // 删除系统上下文
   const deleteContext = async (id) => {
     Modal.confirm({
       title: '确认删除',
       content: '确定要删除这条配置吗？',
       onOk: async () => {
         try {
-          const data = await request(`${API_BASE}/knowledge/contexts/${id}`, {
+          await request(`${API_BASE}/knowledge/contexts/${id}`, {
             method: 'DELETE'
           })
           message.success('配置已删除')
@@ -178,7 +238,6 @@ function KnowledgeBaseManager() {
     })
   }
 
-  // 切换启用状态
   const toggleContext = async (id) => {
     try {
       const data = await request(`${API_BASE}/knowledge/contexts/${id}/toggle`, {
@@ -192,7 +251,6 @@ function KnowledgeBaseManager() {
     }
   }
 
-  // 系统上下文表格列
   const contextColumns = [
     {
       title: '名称',
@@ -251,135 +309,160 @@ function KnowledgeBaseManager() {
     }
   ]
 
+  const renderWorkspaceFileTab = (tabKey) => (
+    <div className="soul-tab">
+      <div className="tab-header">
+        <Title level={4}>
+          {WORKSPACE_FILE_TABS.find(t => t.key === tabKey)?.label || ''}
+          {' '}({currentFilePath})
+        </Title>
+        <Space>
+          {tabKey === 'memory' && (
+            <Select
+              value={dailyMemoryPath}
+              onChange={setDailyMemoryPath}
+              style={{ width: 200 }}
+              placeholder="选择文件"
+              options={[
+                { value: 'MEMORY.md', label: 'MEMORY.md（长期记忆）' },
+                ...dailyMemoryOptions.map(f => ({ value: f.path, label: f.path }))
+              ]}
+            />
+          )}
+          {!editingFile ? (
+            <Button
+              type="primary"
+              icon={<EditOutlined />}
+              onClick={() => setEditingFile(true)}
+            >
+              编辑
+            </Button>
+          ) : (
+            <>
+              <Button
+                type="primary"
+                icon={<SaveOutlined />}
+                loading={savingFile}
+                onClick={saveCurrentFile}
+              >
+                保存
+              </Button>
+              <Button
+                onClick={() => {
+                  setEditingFile(false)
+                  loadCurrentFile()
+                }}
+              >
+                取消
+              </Button>
+            </>
+          )}
+          <Button
+            icon={<ReloadOutlined />}
+            onClick={() => loadCurrentFile()}
+          >
+            刷新
+          </Button>
+        </Space>
+      </div>
+      <div className="soul-content">
+        {loading ? (
+          <div className="loading-wrapper">
+            <Spin size="large" />
+          </div>
+        ) : editingFile ? (
+          <TextArea
+            value={currentFileContent ?? ''}
+            onChange={(e) => setCurrentFileContent(e.target.value ?? '')}
+            rows={30}
+            className="soul-textarea"
+            placeholder="编辑内容（可为空）..."
+          />
+        ) : (
+          <div className="soul-preview">
+            {(currentFileContent ?? '').trim() ? (
+              <MarkdownRenderer content={currentFileContent} />
+            ) : (
+              <div className="empty-file-hint">（暂无内容，可点击编辑添加）</div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+
+  const tabItems = [
+    ...WORKSPACE_FILE_TABS.map(tab => ({
+      key: tab.key,
+      label: (
+        <span>
+          <tab.icon />
+          {tab.label}
+        </span>
+      ),
+      children: renderWorkspaceFileTab(tab.key)
+    })),
+    {
+      key: 'contexts',
+      label: (
+        <span>
+          <SettingOutlined />
+          系统上下文
+        </span>
+      ),
+      forceRender: true,
+      children: (
+        <div className="contexts-tab">
+          <div className="tab-header">
+            <Title level={4}>系统上下文配置</Title>
+            <Space>
+              <Button
+                type="primary"
+                icon={<PlusOutlined />}
+                onClick={() => openContextModal()}
+              >
+                新建配置
+              </Button>
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={loadContexts}
+              >
+                刷新
+              </Button>
+            </Space>
+          </div>
+          <Table
+            columns={contextColumns}
+            dataSource={contexts}
+            rowKey="id"
+            loading={loading}
+            pagination={{ pageSize: 20 }}
+            locale={{
+              emptyText: (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="暂无系统上下文配置"
+                />
+              )
+            }}
+          />
+        </div>
+      )
+    }
+  ]
+
   return (
     <div className="knowledge-base-manager">
       <Card>
         <Tabs
           activeKey={activeTab}
           onChange={setActiveTab}
-          items={[
-            {
-              key: 'soul',
-              label: (
-                <span>
-                  <FileTextOutlined />
-                  AI 身份配置
-                </span>
-              ),
-              children: (
-                <div className="soul-tab">
-                  <div className="tab-header">
-                    <Title level={4}>AI 身份配置 (soul.md)</Title>
-                    <Space>
-                      {!editingSoul ? (
-                        <Button
-                          type="primary"
-                          icon={<EditOutlined />}
-                          onClick={() => setEditingSoul(true)}
-                        >
-                          编辑
-                        </Button>
-                      ) : (
-                        <>
-                          <Button
-                            type="primary"
-                            icon={<SaveOutlined />}
-                            loading={savingSoul}
-                            onClick={saveSoul}
-                          >
-                            保存
-                          </Button>
-                          <Button
-                            onClick={() => {
-                              setEditingSoul(false)
-                              loadSoul()
-                            }}
-                          >
-                            取消
-                          </Button>
-                        </>
-                      )}
-                      <Button
-                        icon={<ReloadOutlined />}
-                        onClick={loadSoul}
-                      >
-                        刷新
-                      </Button>
-                    </Space>
-                  </div>
-                  <div className="soul-content">
-                    {loading ? (
-                      <div className="loading-wrapper">
-                        <Spin size="large" />
-                      </div>
-                    ) : editingSoul ? (
-                      <TextArea
-                        value={soulContent}
-                        onChange={(e) => setSoulContent(e.target.value)}
-                        rows={30}
-                        className="soul-textarea"
-                        placeholder="编辑 AI 身份配置..."
-                      />
-                    ) : (
-                      <div className="soul-preview">
-                        <MarkdownRenderer content={soulContent} />
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )
-            },
-            {
-              key: 'contexts',
-              label: (
-                <span>
-                  <SettingOutlined />
-                  系统上下文
-                </span>
-              ),
-              children: (
-                <div className="contexts-tab">
-                  <div className="tab-header">
-                    <Title level={4}>系统上下文配置</Title>
-                    <Space>
-                      <Button
-                        type="primary"
-                        icon={<PlusOutlined />}
-                        onClick={() => openContextModal()}
-                      >
-                        新建配置
-                      </Button>
-                      <Button
-                        icon={<ReloadOutlined />}
-                        onClick={loadContexts}
-                      >
-                        刷新
-                      </Button>
-                    </Space>
-                  </div>
-                  <Table
-                    columns={contextColumns}
-                    dataSource={contexts}
-                    rowKey="id"
-                    loading={loading}
-                    pagination={{ pageSize: 20 }}
-                    locale={{
-                      emptyText: (
-                        <Empty
-                          image={Empty.PRESENTED_IMAGE_SIMPLE}
-                          description="暂无系统上下文配置"
-                        />
-                      )
-                    }}
-                  />
-                </div>
-              )
-            }
-          ]}
+          items={tabItems}
+          animated={false}
+          destroyInactiveTabPane={false}
         />
       </Card>
 
-      {/* 新建/编辑系统上下文弹窗 */}
       <Modal
         title={editingContext ? '编辑系统配置' : '新建系统配置'}
         open={contextModalVisible}
