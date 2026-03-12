@@ -410,6 +410,7 @@ function KnowledgeBaseManager() {
           系统上下文
         </span>
       ),
+      forceRender: true,
       children: (
         <div className="contexts-tab">
           <div className="tab-header">
@@ -457,6 +458,8 @@ function KnowledgeBaseManager() {
           activeKey={activeTab}
           onChange={setActiveTab}
           items={tabItems}
+          animated={false}
+          destroyInactiveTabPane={false}
         />
       </Card>
 
