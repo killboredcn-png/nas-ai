@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useLocation, Outlet } from 'react-router-dom'
 import {
   MessageOutlined,
@@ -11,7 +11,8 @@ import {
   BulbOutlined,
   CheckSquareOutlined,
   DeleteOutlined,
-  ClearOutlined
+  ClearOutlined,
+  UserOutlined
 } from '@ant-design/icons'
 import { Button, Dropdown, message, Popconfirm } from 'antd'
 import ThemeToggle from './ThemeToggle'
@@ -55,7 +56,7 @@ const MENU_ITEMS = [
 
 const MOBILE_BREAKPOINT = 768
 
-function Dashboard({ user, onLogout }) {
+function Dashboard({ user, onLogout, onUserUpdate }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT)
@@ -111,6 +112,30 @@ function Dashboard({ user, onLogout }) {
     } catch (err) {
       console.error('登出失败:', err)
       onLogout()
+    }
+  }
+
+  const avatarInputRef = useRef(null)
+  const handleAvatarClick = () => avatarInputRef.current?.click()
+  const handleAvatarChange = async (e) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (!file.type.startsWith('image/')) {
+      message.error('请选择图片文件')
+      return
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      message.error('头像大小不能超过 2MB')
+      return
+    }
+    e.target.value = ''
+    try {
+      const data = await authAPI.uploadAvatar(file)
+      onUserUpdate?.(data.user)
+      message.success('头像已更新')
+      window.dispatchEvent(new CustomEvent('userAvatarUpdated', { detail: { avatar_url: data.avatar_url } }))
+    } catch (err) {
+      message.error(err.message || '上传失败')
     }
   }
 
@@ -446,6 +471,12 @@ function Dashboard({ user, onLogout }) {
               menu={{
                 items: [
                   {
+                    key: 'avatar',
+                    icon: <UserOutlined />,
+                    label: '修改头像',
+                    onClick: handleAvatarClick,
+                  },
+                  {
                     key: 'logout',
                     icon: <LogoutOutlined />,
                     label: '退出登录',
@@ -456,8 +487,19 @@ function Dashboard({ user, onLogout }) {
               trigger={['hover']}
             >
               <div className="user-info">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/jpg,image/gif,image/webp"
+                  onChange={handleAvatarChange}
+                  style={{ display: 'none' }}
+                />
                 <div className="user-avatar">
-                  {user?.username?.charAt(0).toUpperCase() || 'U'}
+                  <img
+                    src={user?.avatar_url || '/default-user-avatar.png'}
+                    alt=""
+                    className="user-avatar-img"
+                  />
                 </div>
                 <span className="user-name">{user?.username || 'User'}</span>
               </div>

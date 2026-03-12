@@ -49,6 +49,23 @@ export const authAPI = {
    * 登出
    */
   logout: () => request(`${API_BASE}/auth/logout`, { method: 'POST' }),
+
+  /**
+   * 上传用户头像
+   * @param {File} file - 头像文件
+   */
+  uploadAvatar: async (file) => {
+    const formData = new FormData()
+    formData.append('avatar', file)
+    const res = await fetch(`${API_BASE}/auth/avatar`, {
+      method: 'POST',
+      credentials: 'include',
+      body: formData,
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || '上传失败')
+    return data
+  },
 }
 
 /**
@@ -109,6 +126,24 @@ export const modelsAPI = {
    * @param {number} id - 模型 ID
    */
   test: (id) => request(`${API_BASE}/models/${id}/test`, { method: 'POST' }),
+
+  /**
+   * 上传模型头像
+   * @param {number} id - 模型 ID
+   * @param {File} file - 头像文件
+   */
+  uploadAvatar: async (id, file) => {
+    const formData = new FormData()
+    formData.append('avatar', file)
+    const res = await fetch(`${API_BASE}/models/${id}/avatar`, {
+      method: 'POST',
+      credentials: 'include',
+      body: formData,
+    })
+    const data = await res.json()
+    if (!res.ok) throw new Error(data.error || '上传失败')
+    return data
+  },
 }
 
 /**

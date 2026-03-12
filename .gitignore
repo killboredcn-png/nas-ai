@@ -117,3 +117,6 @@ coverage/
 # SQLite 数据库（instance 目录已忽略，此处兜底）
 *.sqlite3
 
+# 用户上传的头像（存储于项目目录 uploads/avatars/）
+uploads/
+
