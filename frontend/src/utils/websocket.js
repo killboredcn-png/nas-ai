@@ -22,12 +22,9 @@ class WebSocketService {
   connect() {
     return new Promise((resolve, reject) => {
       if (this.socket?.connected) {
-        console.log('[WebSocket] 已连接，跳过')
         resolve(this.socket)
         return
       }
-
-      console.log('[WebSocket] 开始连接...')
 
       // 尝试使用 polling 先建立连接，再升级到 websocket
       this.socket = io(API_BASE, {
@@ -48,7 +45,6 @@ class WebSocketService {
       this.socket.on('connect', () => {
         this.connected = true
         this.reconnectAttempts = 0
-        console.log('[WebSocket] 连接成功，SID:', this.socket.id)
         this.emit('connected', this.socket.id)
         
         // 启动心跳
@@ -72,7 +68,6 @@ class WebSocketService {
 
       // 断开连接
       this.socket.on('disconnect', (reason) => {
-        console.log('[WebSocket] 断开连接，原因:', reason)
         this.connected = false
         this.stopHeartbeat()
         this.emit('disconnected', { reason })
@@ -80,13 +75,11 @@ class WebSocketService {
 
       // 重连中
       this.socket.on('reconnecting', (attemptNumber) => {
-        console.log('[WebSocket] 重连中，尝试次数:', attemptNumber)
         this.emit('reconnecting', { attemptNumber })
       })
 
       // 重连成功
       this.socket.on('reconnect', () => {
-        console.log('[WebSocket] 重连成功')
         this.connected = true
         this.emit('reconnected')
       })
@@ -100,19 +93,16 @@ class WebSocketService {
 
       // 服务器消息
       this.socket.on('chat:message', (data) => {
-        console.log('[WebSocket] 收到消息:', data)
         this.emit('message', data)
       })
 
       // 消息已保存
       this.socket.on('message:saved', (data) => {
-        console.log('[WebSocket] 消息已保存:', data)
         this.emit('message:saved', data)
       })
 
       // 响应开始
       this.socket.on('response:start', (data) => {
-        console.log('[WebSocket] 响应开始:', data)
         this.emit('response:start', data)
       })
 
@@ -123,19 +113,16 @@ class WebSocketService {
 
       // 响应完成
       this.socket.on('response:complete', (data) => {
-        console.log('[WebSocket] 响应完成:', data)
         this.emit('response:complete', data)
       })
 
       // 工具调用
       this.socket.on('tool:call', (data) => {
-        console.log('[WebSocket] 工具调用:', data)
         this.emit('tool:call', data)
       })
 
       // 工具执行结果
       this.socket.on('tool:executed', (data) => {
-        console.log('[WebSocket] 工具执行结果:', data)
         this.emit('tool:executed', data)
       })
 
@@ -162,7 +149,6 @@ class WebSocketService {
       this.socket.close()
       this.socket = null
       this.connected = false
-      console.log('[WebSocket] 已断开')
     }
   }
 
@@ -173,7 +159,6 @@ class WebSocketService {
     if (!this.socket?.connected) {
       throw new Error('WebSocket 未连接')
     }
-    console.log('[WebSocket] 发送消息:', { model_id: modelId, message: message.substring(0, 50) + '...', session_id: sessionId })
     this.socket.emit('chat:message', {
       model_id: modelId,
       message,
@@ -188,7 +173,6 @@ class WebSocketService {
     if (!this.socket?.connected) {
       throw new Error('WebSocket 未连接')
     }
-    console.log('[WebSocket] 发送工具结果:', { call_id: callId, tool_name: toolName, success })
     this.socket.emit('tool:result', {
       call_id: callId,
       tool_name: toolName,
@@ -215,7 +199,6 @@ class WebSocketService {
     this.pingInterval = setInterval(() => {
       this.ping()
     }, 30000)
-    console.log('[WebSocket] 心跳已启动')
   }
 
   /**
@@ -225,7 +208,6 @@ class WebSocketService {
     if (this.pingInterval) {
       clearInterval(this.pingInterval)
       this.pingInterval = null
-      console.log('[WebSocket] 心跳已停止')
     }
   }
 

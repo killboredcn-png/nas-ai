@@ -188,6 +188,27 @@ class Tool(db.Model):
                 }
             },
             {
+                'name': 'delete_file',
+                'description': '删除指定文件或目录。目录需设置 recursive=True 才能删除非空目录',
+                'category': 'file',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'path': {
+                            'type': 'string',
+                            'description': '要删除的文件或目录的完整路径'
+                        },
+                        'recursive': {
+                            'type': 'boolean',
+                            'description': '删除目录时是否递归删除（含子目录和文件），默认为 False',
+                            'default': False
+                        }
+                    },
+                    'required': ['path']
+                }
+            },
+            {
                 'name': 'emby_get_server_info',
                 'description': '获取 Emby 媒体服务器信息，包括服务器名称、版本等',
                 'category': 'emby',

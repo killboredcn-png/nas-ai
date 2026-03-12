@@ -76,7 +76,7 @@ class Skill(db.Model):
             {
                 'name': '文件操作',
                 'slug': 'file',
-                'description': '文件系统操作：列举目录、查看、修改、移动、创建文件等',
+                'description': '文件系统操作：列举目录、查看、修改、移动、创建、删除文件等',
                 'sort_order': 2,
                 'config_schema': {
                     'type': 'object',
@@ -141,7 +141,7 @@ class Skill(db.Model):
         if time_skill:
             Tool.query.filter_by(name='get_current_time').update({'skill_id': time_skill.id})
         if file_skill:
-            for name in ['list_directory', 'read_file', 'write_file', 'move_file', 'create_file']:
+            for name in ['list_directory', 'read_file', 'write_file', 'move_file', 'create_file', 'delete_file']:
                 Tool.query.filter_by(name=name).update({'skill_id': file_skill.id})
             # 初始化 allowed_dirs：workspace 可读写（含 soul.md、rules.md、MEMORY.md、memory/）
             if not file_skill.config or not file_skill.config.get('allowed_dirs'):

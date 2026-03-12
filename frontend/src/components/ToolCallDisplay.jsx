@@ -26,6 +26,7 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
       'write_file': '写入文件',
       'move_file': '移动文件',
       'create_file': '创建文件',
+      'delete_file': '删除文件',
     }
     return toolNames[name] || name
   }
