@@ -115,17 +115,27 @@ def create_app() -> Flask:
         except Exception as e:
             info(f"初始化技能跳过：{e}")
 
-    # 注册蓝图
+    # 初始化 workspace（若 soul.md、rules.md 不存在则创建默认文件）
+    project_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+    workspace_dir = os.path.join(project_root, 'workspace')
+    try:
+        from workspace_defaults import init_workspace_if_needed
+        init_workspace_if_needed(workspace_dir)
+    except Exception as e:
+        info(f"初始化 workspace 跳过：{e}")
+
+    # 注册蓝图（knowledge 需在 catch-all 之前注册）
     app.register_blueprint(test.test_bp)
     app.register_blueprint(auth_bp)
     app.register_blueprint(models_bp, url_prefix='/api')
     app.register_blueprint(chat_bp, url_prefix='/api')
-    app.register_blueprint(knowledge_bp, url_prefix='/api')
-    
+
     # 导入并注册工具管理蓝图
     from api.tools import tools_bp
     app.register_blueprint(tools_bp, url_prefix='/api')
     app.register_blueprint(upload_bp, url_prefix='/api')
+
+    app.register_blueprint(knowledge_bp, url_prefix='/api')
 
     # 头像静态文件服务（项目目录 uploads/avatars）
     uploads_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), '..', 'uploads', 'avatars')
@@ -143,10 +153,14 @@ def create_app() -> Flask:
         return send_from_directory(frontend_build_dir, 'index.html')
 
     # 捕获所有未匹配的 GET 请求，返回前端页面（支持 React Router 的 history 模式）
-    # 仅 GET，避免拦截 API 的 PUT/POST/DELETE 等请求
     @app.route('/<path:path>', methods=['GET'])
     def serve_static(path):
         """提供前端静态文件或返回首页"""
+        from flask import request, jsonify
+        req_path = (request.path or path or '').lstrip('/')
+        # /api 请求不应落入此处；若落入则返回 JSON 404（双重保险，避免返回 HTML）
+        if req_path.startswith('api'):
+            return jsonify({'error': '接口不存在'}), 404
         # 检查是否是实际存在的静态文件
         static_file_path = os.path.join(frontend_build_dir, path)
         if os.path.exists(static_file_path) and os.path.isfile(static_file_path):

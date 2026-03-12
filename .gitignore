@@ -120,3 +120,6 @@ coverage/
 # 用户上传的头像（存储于项目目录 uploads/avatars/）
 uploads/
 
+# workspace 目录（soul.md、rules.md、MEMORY.md 等为用户可编辑，不提交）
+workspace/
+

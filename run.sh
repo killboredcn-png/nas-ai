@@ -77,6 +77,20 @@ start_server() {
     find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
     find . -type f -name "*.pyc" -delete 2>/dev/null || true
 
+    # 启动前确保端口未被占用
+    local port_pid
+    port_pid=$(lsof -ti :$SERVER_PORT 2>/dev/null)
+    if [ -n "$port_pid" ]; then
+        echo -e "${YELLOW}端口 $SERVER_PORT 被占用 (PID: $port_pid)，正在终止...${NC}"
+        kill $port_pid 2>/dev/null
+        sleep 2
+        port_pid=$(lsof -ti :$SERVER_PORT 2>/dev/null)
+        if [ -n "$port_pid" ]; then
+            kill -9 $port_pid 2>/dev/null
+        fi
+        sleep 1
+    fi
+
     echo -e "${YELLOW}启动服务（端口：$SERVER_PORT）...${NC}"
 
     nohup python run.py > "$SERVER_LOG" 2>&1 &
@@ -108,21 +122,38 @@ start_server() {
 # 停止后端服务
 stop_server() {
     echo -e "${RED}=== 停止 NAS AI 服务 ===${NC}"
+    local killed=0
+    # 1. 尝试通过 PID 文件停止
     if [ -f "$SERVER_PID_FILE" ]; then
         local pid=$(cat "$SERVER_PID_FILE")
         if ps -p "$pid" > /dev/null 2>&1; then
             kill "$pid" 2>/dev/null
             sleep 2
             if ps -p "$pid" > /dev/null 2>&1; then
-                echo -e "${RED}服务停止失败，强制终止...${NC}"
                 kill -9 "$pid" 2>/dev/null
             fi
+            killed=1
             echo -e "${GREEN}NAS AI 服务已停止${NC}"
         else
-            echo -e "${YELLOW}服务进程不存在${NC}"
+            echo -e "${YELLOW}PID 文件中的进程不存在${NC}"
         fi
         rm -f "$SERVER_PID_FILE"
-    else
+    fi
+    # 2. 若端口仍被占用（可能 PID 文件过期），按端口终止
+    local port_pid
+    port_pid=$(lsof -ti :$SERVER_PORT 2>/dev/null)
+    if [ -n "$port_pid" ]; then
+        echo -e "${YELLOW}检测到端口 $SERVER_PORT 被占用 (PID: $port_pid)，正在终止...${NC}"
+        kill $port_pid 2>/dev/null
+        sleep 2
+        port_pid=$(lsof -ti :$SERVER_PORT 2>/dev/null)
+        if [ -n "$port_pid" ]; then
+            kill -9 $port_pid 2>/dev/null
+        fi
+        echo -e "${GREEN}NAS AI 服务已停止${NC}"
+        killed=1
+    fi
+    if [ $killed -eq 0 ]; then
         echo -e "${YELLOW}NAS AI 服务未运行${NC}"
     fi
 }

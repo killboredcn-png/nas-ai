@@ -2,8 +2,16 @@
 技能数据模型
 技能可包含多个工具，AI 在聊天中通过技能调用工具
 """
+import os
 from datetime import datetime, timezone
 from app.models.base import db
+
+# 项目根目录（backend/app/models -> backend -> project_root）
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+_WORKSPACE_DIR = os.path.normpath(os.path.join(_PROJECT_ROOT, 'workspace'))
+
+# 文件操作技能默认 allowed_dirs：workspace 可读写（soul.md、rules.md、MEMORY.md、memory/ 等）
+FILE_SKILL_DEFAULT_ALLOWED_DIRS = f"{_WORKSPACE_DIR} rw"
 
 
 class Skill(db.Model):
@@ -135,6 +143,10 @@ class Skill(db.Model):
         if file_skill:
             for name in ['list_directory', 'read_file', 'write_file', 'move_file', 'create_file']:
                 Tool.query.filter_by(name=name).update({'skill_id': file_skill.id})
+            # 初始化 allowed_dirs：workspace 可读写（含 soul.md、rules.md、MEMORY.md、memory/）
+            if not file_skill.config or not file_skill.config.get('allowed_dirs'):
+                file_skill.config = file_skill.config or {}
+                file_skill.config['allowed_dirs'] = FILE_SKILL_DEFAULT_ALLOWED_DIRS
         emby_skill = cls.query.filter_by(name='Emby').first()
         if emby_skill:
             for name in ['emby_get_server_info', 'emby_search_media', 'emby_list_libraries', 'emby_get_recently_added', 'emby_get_item_detail']:
