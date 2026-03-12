@@ -186,7 +186,7 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-width: 400px;
+  width: 100%;
 }
 
 .skill-config-field label {
@@ -200,7 +200,19 @@
   color: #ff4d4f;
 }
 
-.skill-config-field .ant-input {
+.skill-config-field label .skill-config-help-icon {
+  margin-left: 4px;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  cursor: help;
+}
+
+.skill-config-field label .skill-config-help-icon:hover {
+  color: #10a37f;
+}
+
+.skill-config-field .ant-input,
+.skill-config-field .ant-input-textarea {
   width: 100%;
 }
 

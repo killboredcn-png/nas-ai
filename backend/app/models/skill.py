@@ -65,7 +65,22 @@ class Skill(db.Model):
 
         skills_data = [
             {'name': '时间', 'slug': 'time', 'description': '时间相关能力：获取当前时间等', 'sort_order': 1},
-            {'name': '文件操作', 'slug': 'file', 'description': '文件系统操作：列举目录、查看、修改、移动、创建文件等', 'sort_order': 2},
+            {
+                'name': '文件操作',
+                'slug': 'file',
+                'description': '文件系统操作：列举目录、查看、修改、移动、创建文件等',
+                'sort_order': 2,
+                'config_schema': {
+                    'type': 'object',
+                    'properties': {
+                        'allowed_dirs': {
+                            'type': 'string',
+                            'description': '允许操作的目录列表，一行一个，格式：路径 权限。权限 r=只读，rw=读写。例如：\n/Volumes/PortableSSD/download rw\n/Volumes/PortableSSD/tmp r',
+                            'format': 'textarea'
+                        }
+                    }
+                }
+            },
             {
                 'name': 'Emby',
                 'slug': 'emby',

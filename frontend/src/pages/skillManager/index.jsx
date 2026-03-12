@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Modal, Button, Input, message } from 'antd';
-import { LeftOutlined, RightOutlined, CloseOutlined, SettingOutlined } from '@ant-design/icons';
+import { Modal, Button, Input, message, Tooltip } from 'antd';
+import { LeftOutlined, RightOutlined, CloseOutlined, SettingOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import './SkillManager.css';
 import { getSkills, skillsAPI } from '../../api';
 
@@ -65,6 +65,15 @@ const SkillManager = () => {
         user_id: { type: 'string', description: '可选，用于媒体库、最近添加等。不填则自动获取首个用户' },
       },
       required: ['server_url', 'api_key'],
+    },
+    file: {
+      properties: {
+        allowed_dirs: {
+          type: 'string',
+          description: '允许操作的目录列表，一行一个，格式：路径 权限。权限 r=只读，rw=读写',
+          format: 'textarea',
+        },
+      },
     },
   };
   const configSchema = selectedSkill?.config_schema?.properties
@@ -245,13 +254,28 @@ const SkillManager = () => {
                     <label>
                       {key}
                       {configSchema.required?.includes(key) && <span className="required">*</span>}
+                      {schema.description && (
+                        <Tooltip title={schema.description} placement="top">
+                          <QuestionCircleOutlined className="skill-config-help-icon" />
+                        </Tooltip>
+                      )}
                     </label>
-                    <Input
-                      type={key.toLowerCase().includes('key') || key.toLowerCase().includes('password') ? 'password' : 'text'}
-                      placeholder={schema.description || key}
-                      value={configForm[key] ?? ''}
-                      onChange={(e) => updateConfigField(key, e.target.value)}
-                    />
+                    {schema.format === 'textarea' ? (
+                      <Input.TextArea
+                        placeholder={schema.description || key}
+                        value={configForm[key] ?? ''}
+                        onChange={(e) => updateConfigField(key, e.target.value)}
+                        rows={6}
+                        style={{ fontFamily: 'monospace' }}
+                      />
+                    ) : (
+                      <Input
+                        type={key.toLowerCase().includes('key') || key.toLowerCase().includes('password') ? 'password' : 'text'}
+                        placeholder={schema.description || key}
+                        value={configForm[key] ?? ''}
+                        onChange={(e) => updateConfigField(key, e.target.value)}
+                      />
+                    )}
                   </div>
                 ))}
                 <Button type="primary" onClick={handleSaveConfig} loading={configSaving}>
