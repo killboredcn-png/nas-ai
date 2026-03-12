@@ -200,21 +200,38 @@
 
 /* Responsive */
 @media (max-width: 768px) {
+  .model-manager-container {
+    padding: 16px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+
   .model-header {
     flex-direction: column;
     align-items: stretch;
     gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .header-content h2 {
+    font-size: 20px;
   }
 
   .models-grid {
     grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .model-card {
+    padding: 16px;
   }
 
   .model-actions {
-    flex-direction: column;
+    flex-direction: row;
+    flex-wrap: wrap;
   }
 
   .model-actions button {
-    width: 100%;
+    flex: 1;
+    min-width: 70px;
   }
 }

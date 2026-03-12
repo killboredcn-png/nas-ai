@@ -103,17 +103,36 @@
 
 /* Responsive */
 @media (max-width: 768px) {
+  .knowledge-base-manager {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
   .tab-header {
     flex-direction: column;
     align-items: flex-start;
     gap: 12px;
+    margin-bottom: 16px;
   }
 
   .tab-header .ant-space {
     width: 100%;
+    flex-wrap: wrap;
   }
 
   .tab-header .ant-space-item {
     flex: 1;
+    min-width: 120px;
+  }
+
+  .soul-content {
+    padding: 0 8px;
+  }
+
+  .soul-preview {
+    padding: 16px;
+  }
+
+  .contexts-tab .ant-table-container {
+    max-height: calc(100vh - 400px);
   }
 }

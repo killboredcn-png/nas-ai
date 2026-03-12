@@ -53,8 +53,12 @@ const MENU_ITEMS = [
   },
 ]
 
+const MOBILE_BREAKPOINT = 768
+
 function Dashboard({ user, onLogout }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT)
   const [sessions, setSessions] = useState([])
   const [activeModel, setActiveModel] = useState(null)
   const [activeSession, setActiveSession] = useState(null)
@@ -74,10 +78,30 @@ function Dashboard({ user, onLogout }) {
 
   const isChatPage = getCurrentPageKey() === 'chat'
 
+  useEffect(() => {
+    const checkMobile = () => {
+      const mobile = window.innerWidth < MOBILE_BREAKPOINT
+      setIsMobile(mobile)
+      if (!mobile) setMobileSidebarOpen(false)
+    }
+    checkMobile()
+    window.addEventListener('resize', checkMobile)
+    return () => window.removeEventListener('resize', checkMobile)
+  }, [])
+
   const handleMenuClick = (item) => {
     if (!item.disabled) {
       navigate(item.path)
+      if (isMobile) setMobileSidebarOpen(false)
     }
+  }
+
+  const toggleMobileSidebar = () => {
+    setMobileSidebarOpen(prev => !prev)
+  }
+
+  const closeMobileSidebar = () => {
+    setMobileSidebarOpen(false)
   }
 
   const handleLogout = async () => {
@@ -297,15 +321,33 @@ function Dashboard({ user, onLogout }) {
 
   return (
     <div className="dashboard-layout">
+      {/* Mobile overlay */}
+      {isMobile && mobileSidebarOpen && (
+        <div
+          className="sidebar-overlay"
+          onClick={closeMobileSidebar}
+          aria-hidden="true"
+        />
+      )}
       {/* Sidebar */}
-      <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : 'expanded'}`}>
+      <aside className={`sidebar ${(isMobile && mobileSidebarOpen) ? 'expanded mobile-open' : sidebarCollapsed ? 'collapsed' : 'expanded'}`}>
         <div className="sidebar-header">
-          <Button
-            type="text"
-            className="collapse-btn"
-            icon={sidebarCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-            onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-          />
+          {!isMobile && (
+            <Button
+              type="text"
+              className="collapse-btn"
+              icon={sidebarCollapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+              onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
+            />
+          )}
+          {isMobile && (
+            <Button
+              type="text"
+              className="collapse-btn mobile-close-btn"
+              icon={<MenuFoldOutlined />}
+              onClick={closeMobileSidebar}
+            />
+          )}
         </div>
 
         <nav className="sidebar-nav">
@@ -385,6 +427,15 @@ function Dashboard({ user, onLogout }) {
         {/* Header Bar */}
         <header className="header-bar">
           <div className="header-left">
+            {isMobile && (
+              <Button
+                type="text"
+                className="mobile-menu-btn"
+                icon={<MenuUnfoldOutlined />}
+                onClick={toggleMobileSidebar}
+                aria-label="打开菜单"
+              />
+            )}
             <div className="header-logo">
               <img src={logo} alt="NAS AI Logo" className="header-logo-img" />
               <span className="header-logo-text">NAS AI</span>
@@ -416,7 +467,9 @@ function Dashboard({ user, onLogout }) {
         </header>
 
         <div className="content-wrapper">
-          <Outlet />
+          <div className="content-inner">
+            <Outlet />
+          </div>
         </div>
       </main>
     </div>

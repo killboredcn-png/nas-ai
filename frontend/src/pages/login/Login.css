@@ -160,6 +160,47 @@
   margin: 0;
 }
 
+/* Mobile */
+@media (max-width: 768px) {
+  .login-container {
+    padding: 16px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+
+  .login-card {
+    padding: 32px 24px;
+    border-radius: 20px;
+  }
+
+  .login-header h1 {
+    font-size: 24px;
+  }
+
+  .logo-container {
+    width: 64px;
+    height: 64px;
+    margin-bottom: 12px;
+  }
+
+  .logo {
+    width: 40px;
+    height: 40px;
+  }
+
+  .login-form {
+    gap: 16px;
+  }
+
+  .login-card .ant-input-affix-wrapper {
+    height: 48px;
+  }
+
+  .login-button {
+    height: 48px;
+    min-height: 48px;
+  }
+}
+
 /* AntD Input overrides */
 .login-card .ant-input-affix-wrapper {
   height: 44px;
