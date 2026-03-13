@@ -252,6 +252,168 @@ class Tool(db.Model):
                     'required': ['item_id']
                 }
             },
+            {
+                'name': 'tmdb_search',
+                'description': '在 TMDB 中搜索电影、剧集或综合搜索',
+                'category': 'tmdb',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'query': {'type': 'string', 'description': '搜索关键词'},
+                        'search_type': {'type': 'string', 'description': 'movie/tv/multi', 'default': 'multi'},
+                        'page': {'type': 'integer', 'description': '页码', 'default': 1},
+                        'language': {'type': 'string', 'description': '语言', 'default': 'zh-CN'}
+                    },
+                    'required': ['query']
+                }
+            },
+            {
+                'name': 'tmdb_movie_recommendations',
+                'description': '根据电影 ID 获取 TMDB 推荐的相关电影',
+                'category': 'tmdb',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'movie_id': {'type': 'integer', 'description': '电影 TMDB ID'},
+                        'page': {'type': 'integer', 'default': 1},
+                        'language': {'type': 'string', 'default': 'zh-CN'}
+                    },
+                    'required': ['movie_id']
+                }
+            },
+            {
+                'name': 'tmdb_trending',
+                'description': '获取 TMDB 热门电影、剧集或综合热门内容',
+                'category': 'tmdb',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'time_window': {'type': 'string', 'description': 'day/week', 'default': 'day'},
+                        'media_type': {'type': 'string', 'description': 'all/movie/tv', 'default': 'all'},
+                        'page': {'type': 'integer', 'default': 1},
+                        'language': {'type': 'string', 'default': 'zh-CN'}
+                    },
+                    'required': []
+                }
+            },
+            {
+                'name': 'tmdb_movie_detail',
+                'description': '获取 TMDB 中指定电影的详细信息',
+                'category': 'tmdb',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'movie_id': {'type': 'integer', 'description': '电影 TMDB ID'},
+                        'language': {'type': 'string', 'default': 'zh-CN'}
+                    },
+                    'required': ['movie_id']
+                }
+            },
+            {
+                'name': 'tmdb_tv_detail',
+                'description': '获取 TMDB 中指定剧集的详细信息',
+                'category': 'tmdb',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'tv_id': {'type': 'integer', 'description': '剧集 TMDB ID'},
+                        'language': {'type': 'string', 'default': 'zh-CN'}
+                    },
+                    'required': ['tv_id']
+                }
+            },
+            {
+                'name': 'moviepilot_subscribe_list',
+                'description': '查询 MoviePilot 所有订阅列表，支持分页和类型过滤',
+                'category': 'moviepilot',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'page': {'type': 'integer', 'description': '页码', 'default': 1},
+                        'page_size': {'type': 'integer', 'description': '每页数量', 'default': 20},
+                        'type': {'type': 'string', 'description': '订阅类型：movie/tv'}
+                    },
+                    'required': []
+                }
+            },
+            {
+                'name': 'moviepilot_subscribe_search',
+                'description': '在 MoviePilot 中搜索订阅',
+                'category': 'moviepilot',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'keyword': {'type': 'string', 'description': '搜索关键词'},
+                        'page': {'type': 'integer', 'default': 1},
+                        'page_size': {'type': 'integer', 'default': 20}
+                    },
+                    'required': ['keyword']
+                }
+            },
+            {
+                'name': 'moviepilot_subscribe_detail',
+                'description': '获取 MoviePilot 中指定订阅的详细信息',
+                'category': 'moviepilot',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'subscribe_id': {'type': 'string', 'description': '订阅 ID'}
+                    },
+                    'required': ['subscribe_id']
+                }
+            },
+            {
+                'name': 'moviepilot_subscribe_popular',
+                'description': '获取 MoviePilot 热门订阅（基于用户共享数据）',
+                'category': 'moviepilot',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'page': {'type': 'integer', 'default': 1},
+                        'page_size': {'type': 'integer', 'default': 20}
+                    },
+                    'required': []
+                }
+            },
+            {
+                'name': 'moviepilot_subscribe_add',
+                'description': '在 MoviePilot 中新增订阅，可指定保存路径、开始集数',
+                'category': 'moviepilot',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'tmdbid': {'type': 'string', 'description': 'TMDB ID'},
+                        'type': {'type': 'string', 'description': '媒体类型：movie/tv'},
+                        'season': {'type': 'integer', 'description': '剧集专用，订阅指定季'},
+                        'save_path': {'type': 'string', 'description': '保存路径，下载文件的存储目录'},
+                        'start_episode': {'type': 'integer', 'description': '开始集数，剧集专用，从第几集开始订阅'}
+                    },
+                    'required': ['tmdbid', 'type']
+                }
+            },
+            {
+                'name': 'moviepilot_subscribe_refresh',
+                'description': '刷新 MoviePilot 订阅',
+                'category': 'moviepilot',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'subscribe_id': {'type': 'string', 'description': '可选，指定订阅 ID 刷新'}
+                    },
+                    'required': []
+                }
+            },
         ]
 
         # 检查表是否存在

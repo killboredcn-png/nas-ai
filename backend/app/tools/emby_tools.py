@@ -118,25 +118,15 @@ def emby_get_server_info(skill_config=None, **kwargs) -> dict:
 
 
 def _search_result_to_string(result, success):
+    """前端展示用：仅显示数量，AI 仍会收到完整 Items"""
     if not success or result is None:
         return result.get('error', '搜索失败') if isinstance(result, dict) else str(result)
     err = result.get('error')
     if err:
         return err
     items = result.get('Items') or result.get('items') or []
-    # 有些情况下 TotalRecordCount 可能为 0，但实际有返回项，这里以实际返回数量为准
-    total = result.get('TotalRecordCount')
-    if not total:
-        total = len(items)
-    lines = [f'搜索到 {total} 项结果']
-    for i, x in enumerate(items[:10]):
-        name = x.get('Name') or x.get('name') or '?'
-        itype = x.get('Type') or x.get('type') or ''
-        year = x.get('ProductionYear') or x.get('PremiereDate', '')[:4] if x.get('PremiereDate') else ''
-        lines.append(f'  {i + 1}. {name}' + (f' ({itype})' if itype else '') + (f' {year}' if year else ''))
-    if len(items) > 10:
-        lines.append(f'  ... 还有 {len(items) - 10} 项')
-    return '\n'.join(lines)
+    total = result.get('TotalRecordCount') or len(items)
+    return f'搜索到 {total} 项结果'
 
 
 @ToolRegistry.register(
@@ -180,18 +170,14 @@ def emby_search_media(skill_config=None, search_term='', include_item_types=None
 
 
 def _libraries_result_to_string(result, success):
+    """前端展示用：仅显示数量，AI 仍会收到完整 Items"""
     if not success or result is None:
         return result.get('error', '获取失败') if isinstance(result, dict) else str(result)
     err = result.get('error')
     if err:
         return err
     items = result.get('Items') or result.get('items') or []
-    lines = [f'共 {len(items)} 个媒体库']
-    for x in items:
-        name = x.get('Name') or x.get('name') or '?'
-        ctype = x.get('CollectionType') or x.get('type') or ''
-        lines.append(f'  - {name}' + (f' ({ctype})' if ctype else ''))
-    return '\n'.join(lines)
+    return f'共 {len(items)} 个媒体库'
 
 
 @ToolRegistry.register(
@@ -220,21 +206,14 @@ def emby_list_libraries(skill_config=None, **kwargs) -> dict:
 
 
 def _recently_added_result_to_string(result, success):
+    """前端展示用：仅显示数量，AI 仍会收到完整 Items"""
     if not success or result is None:
         return result.get('error', '获取失败') if isinstance(result, dict) else str(result)
     err = result.get('error')
     if err:
         return err
     items = result.get('Items') or result.get('items') or []
-    lines = [f'最近添加 {len(items)} 项']
-    for i, x in enumerate(items[:15]):
-        name = x.get('Name') or x.get('name') or '?'
-        itype = x.get('Type') or x.get('type') or ''
-        date = (x.get('DateCreated') or x.get('PremiereDate') or '')[:10]
-        lines.append(f'  {i + 1}. {name}' + (f' ({itype})' if itype else '') + (f' {date}' if date else ''))
-    if len(items) > 15:
-        lines.append(f'  ... 还有 {len(items) - 15} 项')
-    return '\n'.join(lines)
+    return f'最近添加 {len(items)} 项'
 
 
 @ToolRegistry.register(
@@ -276,28 +255,14 @@ def emby_get_recently_added(skill_config=None, include_item_types=None, limit=20
 
 
 def _item_detail_result_to_string(result, success):
+    """前端展示用：仅显示简要，AI 仍会收到完整详情"""
     if not success or result is None:
         return result.get('error', '获取失败') if isinstance(result, dict) else str(result)
     err = result.get('error')
     if err:
         return err
     name = result.get('Name') or result.get('name') or '?'
-    overview = result.get('Overview') or ''
-    year = result.get('ProductionYear') or (result.get('PremiereDate', '')[:4] if result.get('PremiereDate') else '')
-    runtime = result.get('RunTimeTicks')
-    if runtime:
-        mins = int(runtime) // 600000000
-        runtime_str = f'{mins} 分钟' if mins < 60 else f'{mins // 60} 小时 {mins % 60} 分钟'
-    else:
-        runtime_str = ''
-    lines = [name]
-    if year:
-        lines.append(f'年份：{year}')
-    if runtime_str:
-        lines.append(f'时长：{runtime_str}')
-    if overview:
-        lines.append(f'简介：{overview[:200]}...' if len(overview) > 200 else f'简介：{overview}')
-    return '\n'.join(lines)
+    return f'已获取《{name}》详情'
 
 
 @ToolRegistry.register(
