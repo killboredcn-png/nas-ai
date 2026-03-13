@@ -244,6 +244,32 @@ update_system() {
     echo -e "${GREEN}=== 系统更新完成 ===${NC}"
 }
 
+# 重置 soul 和 rules（用 backend/defaults/ 中的默认文件覆盖 workspace）
+reset_soul_rules() {
+    echo -e "${BLUE}=== 重置 soul 和 rules ===${NC}"
+    echo -e "${YELLOW}将用 backend/defaults/ 中的默认内容覆盖 workspace/soul.md 和 workspace/rules.md${NC}"
+    echo -e -n "${BLUE}请确认操作 (y/N): ${NC}"
+    read confirm
+    if [ "$confirm" != "y" ] && [ "$confirm" != "Y" ]; then
+        echo -e "${YELLOW}已取消${NC}"
+        return
+    fi
+
+    local default_soul="$PROJECT_ROOT/backend/defaults/soul.md"
+    local default_rules="$PROJECT_ROOT/backend/defaults/rules.md"
+    local workspace_dir="$PROJECT_ROOT/workspace"
+
+    if [ ! -f "$default_soul" ] || [ ! -f "$default_rules" ]; then
+        echo -e "${RED}默认文件不存在，请检查 backend/defaults/soul.md 和 rules.md${NC}"
+        return 1
+    fi
+
+    mkdir -p "$workspace_dir"
+    cp "$default_soul" "$workspace_dir/soul.md"
+    cp "$default_rules" "$workspace_dir/rules.md"
+    echo -e "${GREEN}soul.md 和 rules.md 已重置为默认内容${NC}"
+}
+
 # 重置数据库（保留 ai_models、system_context）
 reset_db() {
     echo -e "${BLUE}=== 重置数据库 ===${NC}"
@@ -314,7 +340,8 @@ show_menu() {
     echo -e "${GREEN}6. ${YELLOW}构建前端${NC}"
     echo -e "${GREEN}7. ${YELLOW}系统更新${NC}"
     echo -e "${GREEN}8. ${YELLOW}重置数据库（保留 ai_model、system_context）${NC}"
-    echo -e "${GREEN}9. ${YELLOW}退出${NC}"
+    echo -e "${GREEN}9. ${YELLOW}重置 soul 和 rules${NC}"
+    echo -e "${GREEN}10. ${YELLOW}退出${NC}"
     echo -e "${BLUE}=========================================${NC}"
 }
 
@@ -352,12 +379,16 @@ case "$1" in
         reset_db
         exit 0
         ;;
+    reset-soul-rules)
+        reset_soul_rules
+        exit 0
+        ;;
     *)
         # 交互模式
         main() {
             while true; do
                 show_menu
-                echo -e -n "${BLUE}请选择操作 (1-9): ${NC}"
+                echo -e -n "${BLUE}请选择操作 (1-10): ${NC}"
                 read choice
 
                 case $choice in
@@ -386,11 +417,14 @@ case "$1" in
                         reset_db
                         ;;
                     9)
+                        reset_soul_rules
+                        ;;
+                    10)
                         echo -e "${GREEN}退出项目管理工具${NC}"
                         exit 0
                         ;;
                     *)
-                        echo -e "${RED}无效选择，请输入 1-9 之间的数字${NC}"
+                        echo -e "${RED}无效选择，请输入 1-10 之间的数字${NC}"
                         ;;
                 esac
             done

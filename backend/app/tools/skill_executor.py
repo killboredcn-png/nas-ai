@@ -41,7 +41,7 @@ def build_skills_tools_schema() -> List[Dict[str, Any]]:
                         },
                         "tool_name": {
                             "type": "string",
-                            "description": "当 action=execute 时必填，要执行的工具名称，如 get_current_time、list_directory"
+                            "description": "当 action=execute 时必填，要执行的工具名称，如 list_directory、read_file"
                         },
                         "arguments": {
                             "type": "object",

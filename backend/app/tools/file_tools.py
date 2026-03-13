@@ -181,16 +181,14 @@ def list_directory(path: str, include_hidden: bool = False, skill_config: dict =
 
 
 def _read_file_result_to_string(result, success):
+    """前端展示用：仅显示「读取了xxx文件」，不展示文件内容。AI 仍会收到完整 content。"""
     if not success or result is None:
         return result.get('error', '读取失败') if isinstance(result, dict) else str(result)
     err = result.get('error')
     if err:
         return err
-    content = result.get('content', '')
     path = result.get('path', '')
-    if len(content) > 500:
-        return f'文件 {path} 内容（前500字符）：\n{content[:500]}...'
-    return f'文件 {path} 内容：\n{content}'
+    return f'读取了 {path} 文件'
 
 
 @ToolRegistry.register(
@@ -455,3 +453,70 @@ def create_file(path: str, is_directory: bool = False, skill_config: dict = None
         return {'error': f'没有权限创建：{str(e)}'}
     except OSError as e:
         return {'error': f'创建失败：{str(e)}'}
+
+
+def _delete_file_result_to_string(result, success):
+    if not success or result is None:
+        return result.get('error', '删除失败') if isinstance(result, dict) else str(result)
+    err = result.get('error')
+    if err:
+        return err
+    path = result.get('path', '')
+    typ = '目录' if result.get('is_directory') else '文件'
+    return f"已删除{typ}：{path}"
+
+
+@ToolRegistry.register(
+    name='delete_file',
+    description='删除指定文件或目录。目录需设置 recursive=True 才能删除非空目录',
+    result_to_string=_delete_file_result_to_string,
+    parameters={
+        'type': 'object',
+        'properties': {
+            'path': {
+                'type': 'string',
+                'description': '要删除的文件或目录的完整路径'
+            },
+            'recursive': {
+                'type': 'boolean',
+                'description': '删除目录时是否递归删除（含子目录和文件），默认为 False',
+                'default': False
+            }
+        },
+        'required': ['path']
+    }
+)
+def delete_file(path: str, recursive: bool = False, skill_config: dict = None) -> dict:
+    """删除文件或目录"""
+    import shutil
+
+    allowed, need_check = _resolve_allowed_dirs(skill_config)
+    if need_check:
+        if not allowed:
+            return {'error': '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
+        ok, err = _is_path_allowed(path, need_write=True, allowed_dirs=allowed)
+        if not ok:
+            return {'error': err}
+    if not os.path.exists(path):
+        return {'error': f'路径不存在：{path}'}
+    if os.path.isfile(path):
+        try:
+            os.remove(path)
+            return {'path': path, 'success': True}
+        except PermissionError as e:
+            return {'error': f'没有权限删除：{str(e)}'}
+        except OSError as e:
+            return {'error': f'删除失败：{str(e)}'}
+    if os.path.isdir(path):
+        try:
+            if recursive:
+                shutil.rmtree(path)
+            else:
+                os.rmdir(path)
+            return {'path': path, 'is_directory': True, 'success': True}
+        except OSError as e:
+            import errno
+            if not recursive and getattr(e, 'errno', None) == errno.ENOTEMPTY:
+                return {'error': f'目录非空，请设置 recursive=True 递归删除：{path}'}
+            return {'error': f'删除失败：{str(e)}'}
+    return {'error': f'无法删除：{path}'}

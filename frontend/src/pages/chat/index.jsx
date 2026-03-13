@@ -37,6 +37,8 @@ function Chat() {
   const [waitingForResponse, setWaitingForResponse] = useState(false)
   // 工具调用后等待 AI 继续回复
   const [waitingForAiAfterTool, setWaitingForAiAfterTool] = useState(false)
+  // 是否正在等待内容（发送后为 true，收到任意实质内容后为 false，用于 loading）
+  const [waitingForContent, setWaitingForContent] = useState(false)
 
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
@@ -66,7 +68,6 @@ function Chat() {
       try {
         await wsService.connect()
         setWsConnected(true)
-        console.log('[Chat] WebSocket 连接成功')
       } catch (err) {
         console.error('WebSocket 连接失败:', err)
         message.warning('实时连接失败，将使用普通模式')
@@ -140,20 +141,30 @@ function Chat() {
         }
       }
       if (streamingMessageRef.current.content === '' && !streamingMessageRef.current.parts?.length) {
+        const hasContent = !!(data.content?.trim())
         setWaitingForResponse(false)
         setWaitingForAiAfterTool(false)
-        setMessages(prev => {
-          const hasStreaming = prev.some(m => m.id === streamingMessageRef.current?.id)
-          if (hasStreaming) return prev
-          const hasPlaceholder = prev.some(m => m.id === 'loading-placeholder')
-          return hasPlaceholder
-            ? prev.map(m => m.id === 'loading-placeholder' ? { ...streamingMessageRef.current } : m)
-            : [...prev, streamingMessageRef.current]
-        })
+        if (hasContent) {
+          setWaitingForContent(false)
+          setMessages(prev => {
+            const hasStreaming = prev.some(m => m.id === streamingMessageRef.current?.id)
+            if (hasStreaming) return prev
+            const hasPlaceholder = prev.some(m => m.id === 'loading-placeholder')
+            return hasPlaceholder
+              ? prev.map(m => m.id === 'loading-placeholder' ? { ...streamingMessageRef.current } : m)
+              : [...prev, streamingMessageRef.current]
+          })
+        }
       }
 
       const ref = streamingMessageRef.current
-      if (data.content) setWaitingForAiAfterTool(false)
+      const hasMeaningfulContent = !!(data.content?.trim())
+      if (data.content) {
+        if (hasMeaningfulContent) {
+          setWaitingForContent(false)
+          setWaitingForAiAfterTool(false)
+        }
+      }
       if (ref.parts?.length) {
         const last = ref.parts[ref.parts.length - 1]
         if (last.k === 'text') {
@@ -174,38 +185,69 @@ function Chat() {
     }
 
     const handleWsResponseComplete = (data) => {
-      setIsStreaming(false)
-      setSending(false)
-      setWaitingForAiAfterTool(false)
-
       const ref = streamingMessageRef.current
+      const hasToolParts = ref?.parts?.length > 0
+      const hasTextContent = !!(data.content?.trim())
+      const isToolFlowMidway = hasToolParts && !hasTextContent
+      const contentFromComplete = data.content?.trim() || ''
+
+      if (isToolFlowMidway) {
+        setIsStreaming(false)
+        setSending(false)
+        setWaitingForResponse(false)
+      } else {
+        setIsStreaming(false)
+        setSending(false)
+        setWaitingForResponse(false)
+        setWaitingForAiAfterTool(false)
+      }
+
       streamingMessageRef.current = null
 
       setMessages(prev => {
-        const newMessages = prev.map(msg => {
-          if (msg.isStreaming === true && msg.role === 'assistant') {
-            let finalContent
-            if (msg.parts?.length) {
-              const parts = [...msg.parts]
-              if (data.content?.includes('系统：当前工具调用轮数超出')) {
-                parts.push({ k: 'text', c: '\n\n系统：当前工具调用轮数超出' })
+        const hasStreamingMsg = prev.some(m => m.isStreaming === true && m.role === 'assistant')
+        const hasPlaceholder = prev.some(m => m.id === 'loading-placeholder')
+        const contentFromMsg = data.content || ''
+
+        return prev
+          .map(msg => {
+            if (msg.isStreaming === true && msg.role === 'assistant') {
+              let finalContent
+              if (msg.parts?.length) {
+                const parts = [...msg.parts]
+                if (data.content?.includes('系统：当前工具调用轮数超出')) {
+                  parts.push({ k: 'text', c: '\n\n系统：当前工具调用轮数超出' })
+                }
+                finalContent = JSON.stringify({ t: 'a', p: parts })
+              } else {
+                finalContent = data.content || msg.content || ''
               }
-              finalContent = JSON.stringify({ t: 'a', p: parts })
-            } else {
-              finalContent = data.content || msg.content || ''
+              const hasContent = !!(finalContent?.trim())
+              if (!hasContent) return null // 空内容流式消息完成时移除，避免渲染空消息
+              return {
+                ...msg,
+                content: finalContent,
+                parts: undefined,
+                isStreaming: false,
+                message_id: data.message_id
+              }
             }
-            return {
-              ...msg,
-              content: finalContent,
-              parts: undefined,
-              isStreaming: false,
-              message_id: data.message_id
+            if (hasPlaceholder && !hasStreamingMsg && msg.id === 'loading-placeholder') {
+              const hasContent = !!(contentFromMsg?.trim())
+              if (!hasContent) return null // 标记移除，避免渲染空消息
+              return {
+                ...msg,
+                content: contentFromMsg,
+                loading: false,
+                isStreaming: false,
+                message_id: data.message_id
+              }
             }
-          }
-          return msg
-        })
-        return newMessages
+            return msg
+          })
+          .filter(Boolean)
       })
+      if (contentFromComplete) setWaitingForContent(false)
 
       window.dispatchEvent(new CustomEvent('refreshSessions', { detail: { skipFetch: true } }))
     }
@@ -231,6 +273,9 @@ function Chat() {
         error: null
       }
       toolCallsRef.current[effectiveCallId] = toolCall
+      setWaitingForAiAfterTool(true)
+      setWaitingForResponse(false)
+      setWaitingForContent(false)
 
       const callingMarkdown = '> 执行中...\n\n'
 
@@ -243,7 +288,6 @@ function Chat() {
           created_at: new Date().toISOString(),
           isStreaming: true
         }
-        setWaitingForResponse(false)
         setMessages(prev => {
           const hasPlaceholder = prev.some(m => m.id === 'loading-placeholder')
           return hasPlaceholder
@@ -277,7 +321,6 @@ function Chat() {
 
     const handleWsToolExecuted = (data) => {
       const { call_id, tool_name, result, success, session_id, summary, markdown } = data
-      setWaitingForAiAfterTool(true)
 
       if (toolCallsRef.current[call_id]) {
         toolCallsRef.current[call_id] = {
@@ -320,8 +363,11 @@ function Chat() {
         if (partIdx === undefined || partIdx < 0) return msg
         const newParts = [...(msg.parts || [])]
         newParts[partIdx] = { k: 'text', c: displayContent }
-        return { ...msg, parts: newParts }
+        return { ...msg, parts: newParts, loading: false }
       }))
+
+      setWaitingForAiAfterTool(true)
+      setWaitingForContent(false)
     }
 
     const handleWsError = (data) => {
@@ -329,7 +375,9 @@ function Chat() {
       message.error(data.message || '发生错误')
       setSending(false)
       setIsStreaming(false)
+      setWaitingForResponse(false)
       setWaitingForAiAfterTool(false)
+      setWaitingForContent(false)
     }
 
     const handleWsDisconnected = () => {
@@ -404,7 +452,6 @@ function Chat() {
   useEffect(() => {
     const state = location.state
     if (state?.newSession) {
-      console.log('[Chat] 从路由 state 恢复新会话:', state.newSession?.id)
       setActiveSession(state.newSession)
       if (state.newSessionModel) {
         sessionReceivedRef.current = true
@@ -447,7 +494,6 @@ function Chat() {
       setMessages(newMessages ?? [])
       // 清空待处理的工具调用，避免会话切换后工具结果发送到错误的会话
       if (Object.keys(toolCallsRef.current).length > 0) {
-        console.log('[Chat] 切换会话，清空待处理工具调用:', Object.keys(toolCallsRef.current).length)
         toolCallsRef.current = {}
       }
     }
@@ -495,11 +541,9 @@ function Chat() {
   // 当路由变化到聊天页面时，重新获取模型和会话信息，确保历史会话列表同步
   useEffect(() => {
     if (activeSession) {
-      console.log('[Chat] 已有活跃会话，跳过重新获取')
       return
     }
     if (!location.pathname.includes('/chat')) return
-    console.log('[Chat] 路由变化，重新获取模型和会话信息')
     fetchActiveModel()
   }, [location.pathname, activeSession])
 
@@ -514,8 +558,74 @@ function Chat() {
     }
   }, [inputMessage])
 
+  // 兜底：只要最后一条助手消息已经“稳定”（非流式中），就清除等待状态
+  useEffect(() => {
+    if (!messages || messages.length === 0) return
+    const last = messages[messages.length - 1]
+    if (last.role === 'assistant' && !last.isStreaming) {
+      setWaitingForResponse(false)
+      setWaitingForAiAfterTool(false)
+      if (last.content?.trim() || last.parts?.length) setWaitingForContent(false)
+    }
+  }, [messages])
+
+  // 兜底：清除已有内容消息的 loading 状态，避免工具消息等因事件乱序导致 loading 一直显示
+  useEffect(() => {
+    const needsFix = messages.some(msg =>
+      msg.role === 'assistant' && msg.loading && !!(msg.content?.trim() || (msg.parts?.length > 0))
+    )
+    if (!needsFix) return
+    setMessages(prev => prev.map(msg => {
+      if (msg.role !== 'assistant' || !msg.loading) return msg
+      const hasContent = !!(msg.content?.trim() || (msg.parts?.length > 0))
+      return hasContent ? { ...msg, loading: false } : msg
+    }))
+  }, [messages])
+
+  // 兜底：移除空助手消息并解除输入框禁用（工具+续写分两条消息时，可能产生空消息且状态卡住）
+  // 注意：loading-placeholder 是发送后等待首包时的占位，不能当作“空消息”清理，否则会导致 loading 提前消失
+  const emptyMsgCleanupRef = useRef(null)
+  useEffect(() => {
+    const emptyAssistant = messages.find(msg =>
+      msg.role === 'assistant' &&
+      msg.id !== 'loading-placeholder' &&
+      !msg.content?.trim() &&
+      (!msg.parts?.length || msg.parts.every(p => !p.c?.trim()))
+    )
+    if (!emptyAssistant) {
+      if (emptyMsgCleanupRef.current) clearTimeout(emptyMsgCleanupRef.current)
+      return
+    }
+    const inputDisabled = sending || waitingForAiAfterTool || isStreaming || waitingForResponse || waitingForContent
+    if (!inputDisabled) return
+    const emptyId = emptyAssistant.id
+    // 延迟 1.5 秒再清理，给流式内容到达的时间，避免误删
+    emptyMsgCleanupRef.current = setTimeout(() => {
+      emptyMsgCleanupRef.current = null
+      const removalRef = { current: false }
+      setMessages(prev => {
+        const target = prev.find(m => m.id === emptyId)
+        if (!target) return prev
+        const stillEmpty = !target.content?.trim() && (!target.parts?.length || target.parts.every(p => !p.c?.trim()))
+        if (!stillEmpty) return prev
+        removalRef.current = true
+        return prev.filter(m => m.id !== emptyId)
+      })
+      queueMicrotask(() => {
+        if (removalRef.current) {
+          setSending(false)
+          setIsStreaming(false)
+          setWaitingForAiAfterTool(false)
+          setWaitingForResponse(false)
+          setWaitingForContent(false)
+        }
+      })
+    }, 1500)
+    return () => { if (emptyMsgCleanupRef.current) clearTimeout(emptyMsgCleanupRef.current) }
+  }, [messages, sending, waitingForAiAfterTool, isStreaming, waitingForResponse, waitingForContent])
+
   const handleSendMessage = () => {
-    if (!inputMessage.trim() || !activeModel || sending || isStreaming || waitingForResponse || waitingForAiAfterTool) return
+    if (!inputMessage.trim() || !activeModel || sending || isStreaming || waitingForResponse || waitingForAiAfterTool || waitingForContent) return
 
     const userMsg = inputMessage.trim()
 
@@ -541,6 +651,7 @@ function Chat() {
     }
     setMessages(prev => [...prev, userMsgObj, loadingPlaceholder])
     setWaitingForResponse(true)
+    setWaitingForContent(true)
 
     // 使用 WebSocket 发送（优先用 ref 避免闭包拿到旧 session_id/model_id 导致会话或模型错乱）
     const sessionIdToSend = activeSessionRef.current?.id ?? activeSession?.id
@@ -566,6 +677,7 @@ function Chat() {
     setMessages([])
     setIsStreaming(false)
     setWaitingForResponse(false)
+    setWaitingForContent(false)
     streamingMessageRef.current = null
     toolCallsRef.current = {}
     // 清空会话时，从 API 拉取当前激活模型，避免显示历史会话的模型
@@ -582,7 +694,6 @@ function Chat() {
     // 如果当前会话没有内容，不执行任何操作，避免创建多余的空会话
     // 判断条件：已经有活跃会话 且 消息列表为空，说明刚创建的新会话还没有内容
     if (activeSession && messages.length === 0) {
-      console.log('[Chat] 当前会话无内容，跳过新会话操作')
       message.info('当前会话暂无内容，请先发送消息或点击"新对话"按钮前的对话')
       return
     }
@@ -678,13 +789,17 @@ function Chat() {
                           content={msg.parts ? JSON.stringify({ t: 'a', p: msg.parts }) : msg.content}
                           isStreaming={msg.isStreaming}
                         />
-                        {(msg.loading || (waitingForAiAfterTool && msgIndex === messages.length - 1)) && (
-                          <div className="typing-indicator">
-                            <span></span>
-                            <span></span>
-                            <span></span>
-                          </div>
-                        )}
+                        {(() => {
+                          const isLastMessage = msgIndex === messages.length - 1
+                          const showLoading = isLastMessage && (waitingForContent || waitingForAiAfterTool)
+                          return showLoading ? (
+                            <div className="typing-indicator">
+                              <span></span>
+                              <span></span>
+                              <span></span>
+                            </div>
+                          ) : null
+                        })()}
                       </>
                     ) : null}
                   </div>
@@ -720,7 +835,7 @@ function Chat() {
             onCompositionStart={handleCompositionStart}
             onCompositionEnd={handleCompositionEnd}
             placeholder="给 NAS AI 发送消息..."
-            disabled={sending || isStreaming || waitingForResponse || waitingForAiAfterTool}
+            disabled={sending || isStreaming || waitingForResponse || waitingForAiAfterTool || waitingForContent}
             rows={1}
           />
           <Button
@@ -728,7 +843,7 @@ function Chat() {
             className="send-btn"
             icon={<SendOutlined />}
             onClick={handleSendMessage}
-            disabled={sending || isStreaming || waitingForResponse || waitingForAiAfterTool || !inputMessage.trim()}
+            disabled={sending || isStreaming || waitingForResponse || waitingForAiAfterTool || waitingForContent || !inputMessage.trim()}
           />
         </div>
         <p className="input-hint">按 Enter 发送，Shift + Enter 换行</p>

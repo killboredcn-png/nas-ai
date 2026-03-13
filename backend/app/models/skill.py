@@ -72,11 +72,10 @@ class Skill(db.Model):
         from app.models.tool import Tool
 
         skills_data = [
-            {'name': '时间', 'slug': 'time', 'description': '时间相关能力：获取当前时间等', 'sort_order': 1},
             {
                 'name': '文件操作',
                 'slug': 'file',
-                'description': '文件系统操作：列举目录、查看、修改、移动、创建文件等',
+                'description': '文件系统操作：列举目录、查看、修改、移动、创建、删除文件等',
                 'sort_order': 2,
                 'config_schema': {
                     'type': 'object',
@@ -135,13 +134,17 @@ class Skill(db.Model):
 
         db.session.commit()
 
-        # 关联工具到技能
-        time_skill = cls.query.filter_by(name='时间').first()
-        file_skill = cls.query.filter_by(name='文件操作').first()
+        # 删除已废弃的时间技能
+        time_skill = cls.query.filter_by(slug='time').first()
         if time_skill:
-            Tool.query.filter_by(name='get_current_time').update({'skill_id': time_skill.id})
+            Tool.query.filter_by(skill_id=time_skill.id).update({'skill_id': None})
+            db.session.delete(time_skill)
+            db.session.commit()
+
+        # 关联工具到技能
+        file_skill = cls.query.filter_by(name='文件操作').first()
         if file_skill:
-            for name in ['list_directory', 'read_file', 'write_file', 'move_file', 'create_file']:
+            for name in ['list_directory', 'read_file', 'write_file', 'move_file', 'create_file', 'delete_file']:
                 Tool.query.filter_by(name=name).update({'skill_id': file_skill.id})
             # 初始化 allowed_dirs：workspace 可读写（含 soul.md、rules.md、MEMORY.md、memory/）
             if not file_skill.config or not file_skill.config.get('allowed_dirs'):
