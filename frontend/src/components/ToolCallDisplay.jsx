@@ -18,14 +18,13 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
   const [isExpanded, setIsExpanded] = useState(false)
   const getToolDisplayName = (name) => {
     const toolNames = {
-      'skill_time': '时间技能',
       'skill_file': '文件操作技能',
-      'get_current_time': '获取当前时间',
       'list_directory': '列举目录',
       'read_file': '读取文件',
       'write_file': '写入文件',
       'move_file': '移动文件',
       'create_file': '创建文件',
+      'delete_file': '删除文件',
     }
     return toolNames[name] || name
   }

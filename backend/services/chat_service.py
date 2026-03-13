@@ -110,6 +110,17 @@ def _load_recent_daily_memories() -> str:
     return ""
 
 
+def _get_current_time_str() -> str:
+    """获取当前北京时间字符串"""
+    try:
+        from pytz import timezone
+        beijing_tz = timezone('Asia/Shanghai')
+        now = datetime.now(beijing_tz)
+        return now.strftime('%Y-%m-%d %H:%M:%S')
+    except Exception:
+        return datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+
+
 def _get_system_context() -> str:
     """
     获取系统上下文信息，从数据库读取
@@ -464,11 +475,11 @@ def chat_simple(
                 'error': '模型不存在'
             }
         
-        # 构建简单消息列表
+        # 构建简单消息列表（含当前时间）
         messages = [
             {
                 'role': 'system',
-                'content': 'You are a helpful assistant.'
+                'content': f"You are a helpful assistant. 当前时间（北京时间）：{_get_current_time_str()}"
             },
             {
                 'role': 'user',
@@ -740,6 +751,12 @@ def chat_stream_advanced(
         system_messages.append({
             'role': 'system',
             'content': system_context
+        })
+        
+        # 3.1 添加当前时间（北京时间），AI 无需额外调用工具
+        system_messages.append({
+            'role': 'system',
+            'content': f"当前时间（北京时间）：{_get_current_time_str()}"
         })
         
         # 4. 根据模式添加特定指令
