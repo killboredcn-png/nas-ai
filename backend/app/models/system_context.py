@@ -2,6 +2,7 @@
 系统上下文数据模型
 用于存储 NAS 系统的关键参数和信息
 """
+import os
 from datetime import datetime, timezone
 from app.models.base import db
 
@@ -42,6 +43,18 @@ class SystemContext(db.Model):
 
     @classmethod
     def init_default_contexts(cls):
-        """初始化默认系统上下文（不再初始化数据）"""
-        pass
+        """初始化默认系统上下文：工作目录 = workspace 绝对路径"""
+        backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+        project_root = os.path.dirname(backend_dir)
+        workspace_path = os.path.abspath(os.path.join(project_root, 'workspace'))
+
+        existing = cls.query.filter_by(name='工作目录').first()
+        if existing:
+            if existing.value != workspace_path:
+                existing.value = workspace_path
+                db.session.commit()
+        else:
+            ctx = cls(name='工作目录', value=workspace_path)
+            db.session.add(ctx)
+            db.session.commit()
 

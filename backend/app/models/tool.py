@@ -53,22 +53,6 @@ class Tool(db.Model):
         """初始化系统工具"""
         system_tools = [
             {
-                'name': 'get_current_time',
-                'description': '获取当前北京时间（Asia/Shanghai 时区）',
-                'category': 'time',
-                'tool_type': 'general',
-                'parameters': {
-                    'type': 'object',
-                    'properties': {
-                        'format': {
-                            'type': 'string',
-                            'description': '时间格式，例如：%Y-%m-%d %H:%M:%S',
-                            'default': '%Y-%m-%d %H:%M:%S'
-                        }
-                    }
-                }
-            },
-            {
                 'name': 'list_directory',
                 'description': '列举指定目录下的文件和子目录，返回名称、类型（文件/目录）、大小等信息',
                 'category': 'file',
@@ -276,6 +260,12 @@ class Tool(db.Model):
         except Exception:
             # 表不存在，直接返回
             return
+
+        # 删除已废弃的时间工具
+        get_current_time_tool = cls.query.filter_by(name='get_current_time').first()
+        if get_current_time_tool:
+            db.session.delete(get_current_time_tool)
+            db.session.commit()
 
         for tool_data in system_tools:
             existing = cls.query.filter_by(name=tool_data['name']).first()

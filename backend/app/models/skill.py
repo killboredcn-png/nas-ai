@@ -72,7 +72,6 @@ class Skill(db.Model):
         from app.models.tool import Tool
 
         skills_data = [
-            {'name': '时间', 'slug': 'time', 'description': '时间相关能力：获取当前时间等', 'sort_order': 1},
             {
                 'name': '文件操作',
                 'slug': 'file',
@@ -135,11 +134,15 @@ class Skill(db.Model):
 
         db.session.commit()
 
-        # 关联工具到技能
-        time_skill = cls.query.filter_by(name='时间').first()
-        file_skill = cls.query.filter_by(name='文件操作').first()
+        # 删除已废弃的时间技能
+        time_skill = cls.query.filter_by(slug='time').first()
         if time_skill:
-            Tool.query.filter_by(name='get_current_time').update({'skill_id': time_skill.id})
+            Tool.query.filter_by(skill_id=time_skill.id).update({'skill_id': None})
+            db.session.delete(time_skill)
+            db.session.commit()
+
+        # 关联工具到技能
+        file_skill = cls.query.filter_by(name='文件操作').first()
         if file_skill:
             for name in ['list_directory', 'read_file', 'write_file', 'move_file', 'create_file', 'delete_file']:
                 Tool.query.filter_by(name=name).update({'skill_id': file_skill.id})
