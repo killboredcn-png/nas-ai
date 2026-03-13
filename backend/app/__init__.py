@@ -18,6 +18,7 @@ from app.models.user import User
 from app.models.system_context import SystemContext
 from app.models.skill import Skill
 from app.models.tool import Tool
+from app.models.chat_tool import ChatTool
 
 from utils.logger import info
 from utils.errors import handle_api_error, handle_exception
@@ -132,7 +133,9 @@ def create_app() -> Flask:
 
     # 导入并注册工具管理蓝图
     from api.tools import tools_bp
+    from api.chat_tools import chat_tools_bp
     app.register_blueprint(tools_bp, url_prefix='/api')
+    app.register_blueprint(chat_tools_bp, url_prefix='/api')
     app.register_blueprint(upload_bp, url_prefix='/api')
 
     app.register_blueprint(knowledge_bp, url_prefix='/api')

@@ -12,7 +12,8 @@ import {
   CheckSquareOutlined,
   DeleteOutlined,
   ClearOutlined,
-  UserOutlined
+  UserOutlined,
+  WechatOutlined
 } from '@ant-design/icons'
 import { Button, Dropdown, message, Popconfirm } from 'antd'
 import ThemeToggle from './ThemeToggle'
@@ -52,6 +53,12 @@ const MENU_ITEMS = [
     label: '任务配置',
     path: '/tasks'
   },
+  {
+    key: 'chat-tools',
+    icon: <WechatOutlined />,
+    label: '聊天工具配置',
+    path: '/chat-tools'
+  },
 ]
 
 const MOBILE_BREAKPOINT = 768
@@ -74,6 +81,7 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
     if (pathname.includes('skills')) return 'skills'
     if (pathname.includes('knowledge-base')) return 'knowledge-base'
     if (pathname.includes('tasks')) return 'tasks'
+    if (pathname.includes('chat-tools')) return 'chat-tools'
     return 'chat'
   }
 

@@ -220,6 +220,24 @@ export const toolsAPI = {
   getAll: () => request(`${API_BASE}/tools`),
 }
 
+/**
+ * 聊天工具配置 API（企业微信等）
+ */
+export const chatToolsAPI = {
+  getAll: () => request(`${API_BASE}/chat-tools`),
+  create: (data) =>
+    request(`${API_BASE}/chat-tools`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  update: (id, data) =>
+    request(`${API_BASE}/chat-tools/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  delete: (id) => request(`${API_BASE}/chat-tools/${id}`, { method: 'DELETE' }),
+}
+
 export const getSkills = skillsAPI.getAll
 export const getTools = toolsAPI.getAll
 

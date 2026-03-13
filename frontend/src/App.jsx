@@ -7,6 +7,7 @@ import Chat from './pages/chat'
 import KnowledgeBaseManager from './pages/knowledgeBaseManager'
 import TaskConfig from './pages/taskConfig'
 import SkillManager from './pages/skillManager'
+import ChatToolConfig from './pages/chatToolConfig'
 import Dashboard from './components/Dashboard'
 import { authAPI } from './api'
 import { useTheme } from './context/ThemeContext'
@@ -75,6 +76,7 @@ function AppContent() {
           <Route path="knowledge-base" element={<KnowledgeBaseManager />} />
           <Route path="tasks" element={<TaskConfig />} />
           <Route path="skills" element={<SkillManager />} />
+          <Route path="chat-tools" element={<ChatToolConfig />} />
         </Route>
       </Routes>
     </div>
