@@ -47,13 +47,20 @@ const SkillManager = () => {
     setCurrentPage(0);
   };
 
+  // 第一页为目录，后续每页为工具详情；总页数 = 1 + 工具数
+  const totalTools = selectedSkill?.tools?.length || 0;
+  const totalPages = totalTools + 1;
+
   const nextPage = () => {
-    const total = selectedSkill?.tools?.length || 0;
-    if (currentPage < total - 1) setCurrentPage((p) => p + 1);
+    if (currentPage < totalPages - 1) setCurrentPage((p) => p + 1);
   };
 
   const prevPage = () => {
     if (currentPage > 0) setCurrentPage((p) => p - 1);
+  };
+
+  const goToToolPage = (index) => {
+    setCurrentPage(index + 1); // 目录后第一页对应 tools[0]
   };
 
   // 技能配置：优先用 API 返回的 config_schema，Emby 等已知技能有 fallback
@@ -149,8 +156,8 @@ const SkillManager = () => {
     );
   };
 
-  const totalPages = selectedSkill?.tools?.length || 0;
-  const currentTool = selectedSkill?.tools?.[currentPage];
+  const currentTool = currentPage > 0 ? selectedSkill?.tools?.[currentPage - 1] : null;
+  const isDirectoryPage = currentPage === 0;
   const canPrev = currentPage > 0;
   const canNext = currentPage < totalPages - 1;
 
@@ -187,7 +194,7 @@ const SkillManager = () => {
     <div className="skill-manager-container">
       <div className="skill-manager-header">
         <h1 className="skill-manager-title">技能管理</h1>
-        <p className="skill-manager-subtitle">点击技能卡片，分页查看下属工具</p>
+        <p className="skill-manager-subtitle">点击技能卡片，先看目录再查看各工具详情</p>
       </div>
 
       <div className="bookshelf">
@@ -287,7 +294,40 @@ const SkillManager = () => {
 
           <div className="book-pages-container">
             <div className="book-page-paper" ref={contentScrollRef}>
-              {currentTool ? (
+              {isDirectoryPage ? (
+                <>
+                  <div className="book-page-number">目录</div>
+                  <div className="book-page-content">
+                    <p className="book-page-tool-desc">
+                      共 {totalTools} 个工具，点击可查看详情
+                    </p>
+                    {totalTools > 0 ? (
+                      <ul className="book-tool-directory">
+                        {selectedSkill.tools.map((tool, idx) => (
+                          <li
+                            key={tool.name}
+                            className="book-tool-directory-item"
+                            onClick={() => goToToolPage(idx)}
+                          >
+                            <span className="book-tool-directory-num">{idx + 1}</span>
+                            <div className="book-tool-directory-text">
+                              <span className="book-tool-directory-name">{tool.name}</span>
+                              {tool.description && (
+                                <span className="book-tool-directory-desc">{tool.description}</span>
+                              )}
+                            </div>
+                            <RightOutlined className="book-tool-directory-arrow" />
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <div className="book-page-empty">
+                        <p>该技能暂无工具</p>
+                      </div>
+                    )}
+                  </div>
+                </>
+              ) : currentTool ? (
                 <>
                   <div className="book-page-number">
                     第 {currentPage + 1} 页 / 共 {totalPages} 页
@@ -312,7 +352,7 @@ const SkillManager = () => {
               上一页
             </Button>
             <span className="book-page-indicator">
-              {currentPage + 1} / {totalPages || 1}
+              {currentPage === 0 ? '目录' : `${currentPage + 1}/${totalPages}`}
             </span>
             <Button
               icon={<RightOutlined />}

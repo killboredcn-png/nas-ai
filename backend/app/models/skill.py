@@ -112,6 +112,42 @@ class Skill(db.Model):
                     'required': ['server_url', 'api_key']
                 }
             },
+            {
+                'name': 'TMDB',
+                'slug': 'tmdb',
+                'description': 'TMDB 电影数据库：搜索电影/剧集、获取推荐、热门内容、详情等',
+                'sort_order': 4,
+                'config_schema': {
+                    'type': 'object',
+                    'properties': {
+                        'api_key': {
+                            'type': 'string',
+                            'description': 'TMDB API 密钥（Bearer Token）。在 https://www.themoviedb.org/settings/api 获取'
+                        }
+                    },
+                    'required': ['api_key']
+                }
+            },
+            {
+                'name': 'MoviePilot',
+                'slug': 'moviepilot',
+                'description': 'MoviePilot 订阅管理：查询订阅列表、搜索订阅、获取详情、热门订阅、新增订阅、刷新订阅等',
+                'sort_order': 5,
+                'config_schema': {
+                    'type': 'object',
+                    'properties': {
+                        'server_url': {
+                            'type': 'string',
+                            'description': 'MoviePilot 服务器地址，如 https://api.movie-pilot.org 或自建地址 http://192.168.1.100:3001'
+                        },
+                        'api_key': {
+                            'type': 'string',
+                            'description': 'MoviePilot API Token（即系统设置中的 API_TOKEN），在 设置 -> 安全 中查看'
+                        }
+                    },
+                    'required': ['api_key']
+                }
+            },
         ]
 
         try:
@@ -154,4 +190,12 @@ class Skill(db.Model):
         if emby_skill:
             for name in ['emby_get_server_info', 'emby_search_media', 'emby_list_libraries', 'emby_get_recently_added', 'emby_get_item_detail']:
                 Tool.query.filter_by(name=name).update({'skill_id': emby_skill.id})
+        tmdb_skill = cls.query.filter_by(name='TMDB').first()
+        if tmdb_skill:
+            for name in ['tmdb_search', 'tmdb_movie_recommendations', 'tmdb_trending', 'tmdb_movie_detail', 'tmdb_tv_detail']:
+                Tool.query.filter_by(name=name).update({'skill_id': tmdb_skill.id})
+        moviepilot_skill = cls.query.filter_by(name='MoviePilot').first()
+        if moviepilot_skill:
+            for name in ['moviepilot_subscribe_list', 'moviepilot_subscribe_search', 'moviepilot_subscribe_detail', 'moviepilot_subscribe_popular', 'moviepilot_subscribe_add', 'moviepilot_subscribe_refresh']:
+                Tool.query.filter_by(name=name).update({'skill_id': moviepilot_skill.id})
         db.session.commit()
