@@ -115,7 +115,7 @@ def create_app() -> Flask:
         except Exception as e:
             info(f"初始化技能跳过：{e}")
 
-    # 初始化 workspace（若 soul.md、rules.md 不存在则创建默认文件）
+    # 初始化 workspace（若 soul.md、rules.md、MEMORY.md 不存在则创建默认文件）
     project_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
     workspace_dir = os.path.join(project_root, 'workspace')
     try:
