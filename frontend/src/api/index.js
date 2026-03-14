@@ -220,6 +220,137 @@ export const toolsAPI = {
   getAll: () => request(`${API_BASE}/tools`),
 }
 
+/**
+ * 聊天工具配置 API（企业微信等）
+ */
+export const chatToolsAPI = {
+  getAll: () => request(`${API_BASE}/chat-tools`),
+  create: (data) =>
+    request(`${API_BASE}/chat-tools`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  update: (id, data) =>
+    request(`${API_BASE}/chat-tools/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  delete: (id) => request(`${API_BASE}/chat-tools/${id}`, { method: 'DELETE' }),
+
+  /**
+   * 测试接收能力（凭证验证）
+   * @param {object} params - { tool_id?, platform?, config? }
+   */
+  testReceive: (params) =>
+    request(`${API_BASE}/chat-tools/test-receive`, {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  /**
+   * 测试发送能力
+   * @param {object} params - { tool_id?, platform?, config?, receive_id, receive_id_type? }
+   */
+  testSend: (params) =>
+    request(`${API_BASE}/chat-tools/test-send`, {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  /**
+   * 开始飞书测试：等待用户发消息，收到后自动回复
+   * @param {object} params - { tool_id?, platform?, config? }
+   */
+  testFeishuStart: (params) =>
+    request(`${API_BASE}/chat-tools/test-feishu-start`, {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }),
+
+  /**
+   * 获取飞书测试状态
+   * @param {string} sessionId - 会话 ID
+   */
+  testFeishuStatus: (sessionId) =>
+    request(`${API_BASE}/chat-tools/test-feishu-status/${sessionId}`),
+
+  /**
+   * 停止飞书测试（终止 WebSocket 子进程）
+   * @param {string} sessionId - 会话 ID
+   */
+  testFeishuStop: (sessionId) =>
+    request(`${API_BASE}/chat-tools/test-feishu-stop`, {
+      method: 'POST',
+      body: JSON.stringify({ session_id: sessionId }),
+    }),
+
+  /**
+   * 获取聊天工具会话列表
+   */
+  getSessions: () => request(`${API_BASE}/chat-tools/sessions`),
+
+  /**
+   * 获取聊天工具会话的消息
+   * @param {number} sessionId - 聊天工具会话 ID
+   */
+  getSessionMessages: (sessionId) =>
+    request(`${API_BASE}/chat-tools/session/${sessionId}`),
+
+  /**
+   * 删除聊天工具会话
+   * @param {number} sessionId - 聊天工具会话 ID
+   */
+  deleteSession: (sessionId) =>
+    request(`${API_BASE}/chat-tools/session/${sessionId}`, {
+      method: 'DELETE',
+    }),
+
+  /**
+   * 清空所有聊天工具会话
+   */
+  clearAllSessions: () =>
+    request(`${API_BASE}/chat-tools/sessions`, { method: 'DELETE' }),
+
+  /**
+   * 获取聊天工具用户列表
+   * @param {number} toolId - 聊天工具 ID
+   */
+  getUsers: (toolId) => request(`${API_BASE}/chat-tools/${toolId}/users`),
+
+  /**
+   * 添加聊天工具用户（收到消息时记录）
+   * @param {number} toolId - 聊天工具 ID
+   * @param {object} user - { platform_user_id, platform_user_name?, platform? }
+   */
+  addUser: (toolId, user) =>
+    request(`${API_BASE}/chat-tools/${toolId}/users`, {
+      method: 'POST',
+      body: JSON.stringify(user),
+    }),
+
+  /**
+   * 更新聊天工具用户（如 can_notify）
+   * @param {number} toolId - 聊天工具 ID
+   * @param {number} userId - 用户 ID
+   * @param {object} data - { can_notify? }
+   */
+  updateUser: (toolId, userId, data) =>
+    request(`${API_BASE}/chat-tools/${toolId}/users/${userId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+
+  /**
+   * 删除聊天工具用户
+   * @param {number} toolId - 聊天工具 ID
+   * @param {number} userId - 用户 ID
+   */
+  deleteUser: (toolId, userId) =>
+    request(`${API_BASE}/chat-tools/${toolId}/users/${userId}`, {
+      method: 'DELETE',
+    }),
+}
+
 export const getSkills = skillsAPI.getAll
 export const getTools = toolsAPI.getAll
 

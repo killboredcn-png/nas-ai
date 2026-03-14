@@ -21,7 +21,7 @@ import requests
 import time
 import json
 import threading
-from datetime import datetime, timezone
+from datetime import datetime
 
 # 连接超时设置（秒）
 CONNECTION_TIMEOUT = 300  # 5 分钟无活动自动断开
@@ -625,7 +625,8 @@ def _handle_tool_result(data: Dict[str, Any]):
                     # 更新会话时间
                     chat_session = ChatSession.query.get(session_id)
                     if chat_session:
-                        chat_session.updated_at = datetime.now(timezone.utc)
+                        from utils.datetime_utils import now_beijing
+                        chat_session.updated_at = now_beijing()
                         # 如果还没有标题（这种情况不应该发生，但为了安全保留）
                         if not chat_session.title and message:
                             # 使用用户消息生成标题（前 50 个字）
@@ -720,7 +721,6 @@ def send_socket_event(sid: str, event: str, data: Dict[str, Any]):
     """
     if _socketio and sid in ACTIVE_CONNECTIONS:
         _socketio.emit(event, data, room=sid)
-
 
 
 def init_socketio(app) -> SocketIO:

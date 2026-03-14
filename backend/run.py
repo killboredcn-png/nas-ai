@@ -13,6 +13,14 @@ app = create_app()
 socketio = init_socketio(app)
 
 if __name__ == '__main__':
+    # 启动已启用聊天工具的消息接收器（需在 __main__ 内，避免 Windows multiprocessing spawn 报错）
+    try:
+        from services.feishu_receiver import sync_production_receivers
+        sync_production_receivers()
+    except Exception as e:
+        from utils.logger import logger
+        logger.warning('启动聊天工具接收器失败: %s', e)
+
     info(f"应用启动，监听端口：{Config.PORT}")
     # 使用 socketio.run 代替 app.run 以支持 WebSocket
     socketio.run(
