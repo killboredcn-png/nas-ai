@@ -77,16 +77,20 @@ start_server() {
     find . -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
     find . -type f -name "*.pyc" -delete 2>/dev/null || true
 
-    # 启动前确保端口未被占用
-    local port_pid
-    port_pid=$(lsof -ti :$SERVER_PORT 2>/dev/null)
-    if [ -n "$port_pid" ]; then
-        echo -e "${YELLOW}端口 $SERVER_PORT 被占用 (PID: $port_pid)，正在终止...${NC}"
-        kill $port_pid 2>/dev/null
+    # 启动前确保端口未被占用（终止占用进程及其子进程）
+    local port_pids
+    port_pids=$(lsof -ti :$SERVER_PORT 2>/dev/null)
+    if [ -n "$port_pids" ]; then
+        echo -e "${YELLOW}端口 $SERVER_PORT 被占用，正在终止...${NC}"
+        for ppid in $port_pids; do
+            kill_process_tree "$ppid" TERM
+        done
         sleep 2
-        port_pid=$(lsof -ti :$SERVER_PORT 2>/dev/null)
-        if [ -n "$port_pid" ]; then
-            kill -9 $port_pid 2>/dev/null
+        port_pids=$(lsof -ti :$SERVER_PORT 2>/dev/null)
+        if [ -n "$port_pids" ]; then
+            for ppid in $port_pids; do
+                kill_process_tree "$ppid" 9
+            done
         fi
         sleep 1
     fi
@@ -119,18 +123,36 @@ start_server() {
     return 1
 }
 
+# 递归终止进程及其所有子进程（类似 Windows taskkill /T）
+kill_process_tree() {
+    local pid=$1
+    local sig=${2:-TERM}
+    [ -z "$pid" ] && return
+    if ! ps -p "$pid" > /dev/null 2>&1; then
+        return
+    fi
+    # 先终止所有子进程
+    local children
+    children=$(pgrep -P "$pid" 2>/dev/null)
+    for child in $children; do
+        kill_process_tree "$child" "$sig"
+    done
+    kill -"$sig" "$pid" 2>/dev/null
+}
+
 # 停止后端服务
 stop_server() {
     echo -e "${RED}=== 停止 NAS AI 服务 ===${NC}"
     local killed=0
-    # 1. 尝试通过 PID 文件停止
+    # 1. 尝试通过 PID 文件停止（含子进程树）
     if [ -f "$SERVER_PID_FILE" ]; then
         local pid=$(cat "$SERVER_PID_FILE")
         if ps -p "$pid" > /dev/null 2>&1; then
-            kill "$pid" 2>/dev/null
+            echo -e "${YELLOW}正在终止进程及子进程 (PID: $pid)...${NC}"
+            kill_process_tree "$pid" TERM
             sleep 2
             if ps -p "$pid" > /dev/null 2>&1; then
-                kill -9 "$pid" 2>/dev/null
+                kill_process_tree "$pid" 9
             fi
             killed=1
             echo -e "${GREEN}NAS AI 服务已停止${NC}"
@@ -139,16 +161,20 @@ stop_server() {
         fi
         rm -f "$SERVER_PID_FILE"
     fi
-    # 2. 若端口仍被占用（可能 PID 文件过期），按端口终止
-    local port_pid
-    port_pid=$(lsof -ti :$SERVER_PORT 2>/dev/null)
-    if [ -n "$port_pid" ]; then
-        echo -e "${YELLOW}检测到端口 $SERVER_PORT 被占用 (PID: $port_pid)，正在终止...${NC}"
-        kill $port_pid 2>/dev/null
+    # 2. 若端口仍被占用（可能 PID 文件过期），按端口终止进程树
+    local port_pids
+    port_pids=$(lsof -ti :$SERVER_PORT 2>/dev/null)
+    if [ -n "$port_pids" ]; then
+        echo -e "${YELLOW}检测到端口 $SERVER_PORT 被占用，正在终止...${NC}"
+        for ppid in $port_pids; do
+            kill_process_tree "$ppid" TERM
+        done
         sleep 2
-        port_pid=$(lsof -ti :$SERVER_PORT 2>/dev/null)
-        if [ -n "$port_pid" ]; then
-            kill -9 $port_pid 2>/dev/null
+        port_pids=$(lsof -ti :$SERVER_PORT 2>/dev/null)
+        if [ -n "$port_pids" ]; then
+            for ppid in $port_pids; do
+                kill_process_tree "$ppid" 9
+            done
         fi
         echo -e "${GREEN}NAS AI 服务已停止${NC}"
         killed=1
