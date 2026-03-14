@@ -190,8 +190,10 @@ def create_app() -> Flask:
     # 导入并注册工具管理蓝图
     from api.tools import tools_bp
     from api.chat_tools import chat_tools_bp
+    from api.wechat_callback import wechat_callback_bp
     app.register_blueprint(tools_bp, url_prefix='/api')
     app.register_blueprint(chat_tools_bp, url_prefix='/api')
+    app.register_blueprint(wechat_callback_bp, url_prefix='/api')
     app.register_blueprint(upload_bp, url_prefix='/api')
 
     app.register_blueprint(knowledge_bp, url_prefix='/api')

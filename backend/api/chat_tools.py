@@ -20,6 +20,22 @@ from services.feishu_receiver import (
 chat_tools_bp = Blueprint('chat_tools', __name__)
 
 
+def _is_config_value_meaningful(v) -> bool:
+    """判断配置值是否有意义（非空、非占位符），用于编辑时保留原密文"""
+    if v is None:
+        return False
+    if not isinstance(v, str):
+        return True
+    s = v.strip()
+    if not s:
+        return False
+    if s == '****':
+        return False
+    if set(s) <= {'*'}:  # 纯星号占位
+        return False
+    return True
+
+
 @chat_tools_bp.route('/chat-tools', methods=['GET'])
 @login_required
 def get_chat_tools():
@@ -83,9 +99,9 @@ def update_chat_tool(tool_id):
     if 'config' in data:
         new_config = data['config'] or {}
         current = dict(tool.config or {})
-        # 合并：仅更新有值的字段，空字符串不覆盖（保留原密钥）
+        # 合并：仅更新有值的字段，空/占位符不覆盖（保留原密钥）
         for k, v in new_config.items():
-            if v is not None and v != '' and v != '****':
+            if _is_config_value_meaningful(v):
                 current[k] = v
         tool.config = current
     if 'is_active' in data:
@@ -132,9 +148,8 @@ def _get_config_from_request() -> tuple:
         if not tool:
             return None, None, '聊天工具不存在'
         config = dict(tool.config or {})
-        # 合并请求中的 config：有值且非占位符的字段覆盖
         for k, v in req_config.items():
-            if v is not None and v != '' and v != '****':
+            if _is_config_value_meaningful(v):
                 config[k] = v
         return tool.platform, config, None
 

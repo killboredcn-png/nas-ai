@@ -360,12 +360,13 @@ def _run_production_worker(tool_id: int, app_id: str, app_secret: str, sessions_
             sessions_proxy[test_session_id] = s
             logger.info('[聊天工具] 飞书测试回复 %s message_id=%s', '成功' if ok else '失败', msg_id)
         else:
-            # 生产模式：发送 AI 并回复；同一会话内串行处理，保证按顺序回复
+            # 生产模式：先回复「AI正在思考中」避免用户感觉消息未发出，再异步处理 AI 并回复
             chat_id = info.get('chat_id')
             chat_type = info.get('chat_type') or 'p2p'
             is_group = chat_type in ('group', 'topic_group')
             chat_key = chat_id if (is_group and chat_id) else (open_id or '')
             if open_id or (is_group and chat_id):
+                _reply_message(app_id, app_secret, msg_id, 'AI正在思考中，请稍候~')
                 message_content = _strip_at_mentions(text or '') if is_group else (text or '')
                 def _do_process_with_lock():
                     lock = _get_chat_lock(tool_id, chat_key)
@@ -474,7 +475,7 @@ def _run_test_only_worker(session_id: str, tool_id: int, app_id: str, app_secret
 
 
 def sync_production_receivers() -> None:
-    """同步生产接收器：为已启用的飞书工具启动连接，为已禁用的停止"""
+    """同步生产接收器：为已启用的飞书工具启动连接，为已禁用的停止；打印企业微信回调就绪状态"""
     from app import create_app
     from app.models.chat_tool import ChatTool
     app = create_app()
@@ -484,6 +485,9 @@ def sync_production_receivers() -> None:
             for t in ChatTool.query.filter_by(platform='feishu', is_active=True).all()
             if (t.config or {}).get('app_id') and (t.config or {}).get('app_secret')
         }
+        # 企业微信为回调模式，无需启动进程，仅打印已启用工具状态
+        for t in ChatTool.query.filter_by(platform='wecom', is_active=True).all():
+            logger.info('[聊天工具] 企业微信回调已就绪 tool_id=%s', t.id)
     to_stop = set(_production_processes.keys()) - set(enabled.keys())
     to_start = {k: v for k, v in enabled.items() if k not in _production_processes}
     for tid in to_stop:
