@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { Button, Input, Select, Modal, message, Form, Switch, Popconfirm, Space, Checkbox, List } from 'antd'
-import { PlusOutlined, EditOutlined, DeleteOutlined, FileTextOutlined, PlayCircleOutlined } from '@ant-design/icons'
+import { PlusOutlined, EditOutlined, DeleteOutlined, FileTextOutlined, PlayCircleOutlined, UserOutlined } from '@ant-design/icons'
 import { chatToolsAPI } from '../../api'
 import MarkdownRenderer from '../../components/MarkdownRenderer'
 import './ChatToolConfig.css'
@@ -25,8 +25,10 @@ const PLATFORM_CONFIG_FIELDS = {
     { key: 'corpid', label: '企业ID (CorpID)', placeholder: '在「我的企业」→「企业信息」中获取', required: true, secret: false },
     { key: 'corpsecret', label: '应用凭证 (CorpSecret)', placeholder: '在应用详情页获取', required: true, secret: true },
     { key: 'agent_id', label: '应用ID (AgentID)', placeholder: '在应用管理中获得', required: true, secret: false },
-    { key: 'token', label: '消息校验 Token', placeholder: '接收消息时校验用，建议32位随机字符串', required: false, secret: true },
-    { key: 'encoding_aes_key', label: 'EncodingAESKey', placeholder: '43位字符，用于消息加解密', required: false, secret: true },
+    { key: 'token', label: '消息校验 Token', placeholder: '接收消息时校验用，建议32位随机字符串（与企业微信后台一致）', required: false, secret: true },
+    { key: 'encoding_aes_key', label: 'EncodingAESKey', placeholder: '43位字符，用于消息加解密（与企业微信后台一致）', required: false, secret: true },
+    { key: 'callback_base_url', label: '服务器公网地址', placeholder: '如 https://your-domain.com:18123（企业微信可访问的地址）', required: false, secret: false },
+    { key: 'proxy_url', label: 'API 请求代理', placeholder: '如 http://云服务器IP:3128（通过代理发送消息，满足 IP 白名单）', required: false, secret: false },
   ],
   feishu: [
     { key: 'app_id', label: 'App ID', placeholder: '在飞书开放平台「凭证与基础信息」中获取', required: true, secret: false },
@@ -52,6 +54,9 @@ function ChatToolConfig() {
   const testSuccessShownRef = useRef(false)
   const [toolUsers, setToolUsers] = useState([])
   const [toolUsersLoading, setToolUsersLoading] = useState(false)
+  const [usersModalOpen, setUsersModalOpen] = useState(false)
+  const [usersModalTool, setUsersModalTool] = useState(null)
+  const [toggleLoading, setToggleLoading] = useState(null)
   const [form] = Form.useForm()
 
   useEffect(() => {
@@ -71,13 +76,23 @@ function ChatToolConfig() {
     }
   }
 
+  // 密文占位符：编辑时未修改的敏感字段不参与提交，后端保留原值
+  const isSecretUnchanged = (val) => {
+    if (val === undefined || val === null) return true
+    const s = String(val).trim()
+    if (s === '') return true
+    if (s === '****') return true
+    if (/^\*+$/.test(s)) return true
+    return false
+  }
+
   const handleSubmit = async (values) => {
     const platform = values.platform || 'wecom'
     const fields = PLATFORM_CONFIG_FIELDS[platform] || []
     const config = {}
     fields.forEach(({ key }) => {
       const val = values[key]
-      if (val !== undefined && val !== '' && val !== '****') {
+      if (!isSecretUnchanged(val)) {
         config[key] = val
       }
     })
@@ -116,6 +131,36 @@ function ChatToolConfig() {
     }
   }
 
+  const handleToggleActive = async (tool) => {
+    const nextActive = !tool.is_active
+    try {
+      setToggleLoading(tool.id)
+      await chatToolsAPI.update(tool.id, { is_active: nextActive })
+      message.success(nextActive ? '已启用' : '已停用')
+      fetchTools()
+    } catch (err) {
+      message.error(err.message || '操作失败')
+    } finally {
+      setToggleLoading(null)
+    }
+  }
+
+  const openUsersModal = (tool) => {
+    setUsersModalTool(tool)
+    setUsersModalOpen(true)
+    if (tool?.platform === 'feishu' || tool?.platform === 'wecom') {
+      fetchToolUsers(tool.id)
+    } else {
+      setToolUsers([])
+    }
+  }
+
+  const closeUsersModal = () => {
+    setUsersModalOpen(false)
+    setUsersModalTool(null)
+    setToolUsers([])
+  }
+
   const openAddModal = () => {
     setEditingTool(null)
     setDocPanelOpen(false)
@@ -143,11 +188,6 @@ function ChatToolConfig() {
 
   const openEditModal = (tool, withDoc = false) => {
     setEditingTool(tool)
-    if (tool?.platform === 'feishu') {
-      fetchToolUsers(tool.id)
-    } else {
-      setToolUsers([])
-    }
     const config = tool.config || {}
     const fields = PLATFORM_CONFIG_FIELDS[tool.platform] || []
     const initialValues = {
@@ -157,7 +197,8 @@ function ChatToolConfig() {
     }
     fields.forEach(({ key }) => {
       const val = config[key]
-      initialValues[key] = val && val !== '****' ? val : ''
+      // 密文脱敏时保留占位符，提交时不会发送，后端保留原值
+      initialValues[key] = val && val !== '****' ? val : '****'
     })
     form.setFieldsValue(initialValues)
     setShowModal(true)
@@ -235,10 +276,10 @@ function ChatToolConfig() {
     }
   }
 
-  const handleUserNotifyChange = async (user, checked) => {
-    if (!editingTool?.id) return
+  const handleUserNotifyChange = async (user, checked, toolId) => {
+    if (!toolId) return
     try {
-      await chatToolsAPI.updateUser(editingTool.id, user.id, { can_notify: checked })
+      await chatToolsAPI.updateUser(toolId, user.id, { can_notify: checked })
       setToolUsers((prev) =>
         prev.map((u) => (u.id === user.id ? { ...u, can_notify: checked } : u))
       )
@@ -247,10 +288,10 @@ function ChatToolConfig() {
     }
   }
 
-  const handleUserDelete = async (user) => {
-    if (!editingTool?.id) return
+  const handleUserDelete = async (user, toolId) => {
+    if (!toolId) return
     try {
-      await chatToolsAPI.deleteUser(editingTool.id, user.id)
+      await chatToolsAPI.deleteUser(toolId, user.id)
       setToolUsers((prev) => prev.filter((u) => u.id !== user.id))
       message.success('已删除')
     } catch {
@@ -291,7 +332,6 @@ function ChatToolConfig() {
                     platform_user_name: sender.name || undefined,
                     platform: 'feishu',
                   })
-                  fetchToolUsers(editingTool.id)
                 } catch {
                   // 忽略保存失败
                 }
@@ -345,21 +385,33 @@ function ChatToolConfig() {
             >
               <div className="chat-tool-card-header">
                 <span className="platform-badge">{getPlatformLabel(tool.platform)}</span>
-                {tool.is_active && <span className="active-badge">已启用</span>}
+                <span className={`status-badge ${tool.is_active ? 'active' : 'inactive'}`}>
+                  {tool.is_active ? '已启用' : '已停用'}
+                </span>
               </div>
               <h3 className="chat-tool-name">{tool.name}</h3>
               <p className="chat-tool-date">
                 添加于 {tool.created_at ? new Date(tool.created_at).toLocaleDateString('zh-CN') : '-'}
               </p>
-              <div className="chat-tool-actions">
-                <Button
+              <div className="chat-tool-card-toggle">
+                <span className="toggle-label">{tool.is_active ? '启用' : '停用'}</span>
+                <Switch
                   size="small"
-                  type="link"
-                  icon={<FileTextOutlined />}
-                  onClick={() => openEditModal(tool, true)}
-                >
-                  文档
-                </Button>
+                  checked={!!tool.is_active}
+                  loading={toggleLoading === tool.id}
+                  onChange={() => handleToggleActive(tool)}
+                />
+              </div>
+              <div className="chat-tool-actions">
+                {(tool.platform === 'feishu' || tool.platform === 'wecom') && (
+                  <Button
+                    size="small"
+                    icon={<UserOutlined />}
+                    onClick={() => openUsersModal(tool)}
+                  >
+                    用户列表
+                  </Button>
+                )}
                 <Button
                   size="small"
                   icon={<EditOutlined />}
@@ -445,16 +497,55 @@ function ChatToolConfig() {
                 查看文档
               </Button>
             </div>
+            {currentPlatform === 'wecom' && editingTool?.id && (
+              <div className="wecom-callback-url" style={{ marginBottom: 16 }}>
+                <div style={{ fontSize: 13, fontWeight: 500, marginBottom: 4 }}>接收消息回调 URL</div>
+                <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 8 }}>
+                  复制此地址到企业微信后台「接收消息」→「设置 API 接收」的 URL 中
+                </div>
+                <Space.Compact style={{ width: '100%' }}>
+                  <Input
+                    readOnly
+                    value={
+                      (() => {
+                        const base = form.getFieldValue('callback_base_url') || (editingTool?.config?.callback_base_url || '').trim()
+                        if (!base) return '请先填写「服务器公网地址」'
+                        return `${base.replace(/\/$/, '')}/api/wechat/callback/${editingTool.id}`
+                      })()
+                    }
+                  />
+                  <Button
+                    type="primary"
+                    onClick={() => {
+                      const base = form.getFieldValue('callback_base_url') || (editingTool?.config?.callback_base_url || '').trim()
+                      const url = base ? `${base.replace(/\/$/, '')}/api/wechat/callback/${editingTool.id}` : ''
+                      if (url && navigator.clipboard) {
+                        navigator.clipboard.writeText(url)
+                        message.success('已复制')
+                      } else if (!url) {
+                        message.warning('请先填写服务器公网地址')
+                      }
+                    }}
+                  >
+                    复制
+                  </Button>
+                </Space.Compact>
+              </div>
+            )}
             {configFields.map(({ key, label, placeholder, required, secret }) => (
               <Form.Item
                 key={key}
                 label={label}
                 name={key}
-                rules={required ? [{ required: true, message: `请输入${label}` }] : []}
+                rules={
+                  required && !(editingTool && secret)
+                    ? [{ required: true, message: `请输入${label}` }]
+                    : []
+                }
               >
                 {secret ? (
                   <Input.Password
-                    placeholder={placeholder}
+                    placeholder={editingTool ? '留空则不修改，填写则替换' : placeholder}
                     autoComplete="new-password"
                     visibilityToggle
                   />
@@ -517,54 +608,6 @@ function ChatToolConfig() {
             <Switch />
           </Form.Item>
 
-          {editingTool?.id && currentPlatform === 'feishu' && (
-            <div className="config-section config-users-section">
-              <div className="config-section-header">
-                <h4 className="config-section-title">消息用户列表</h4>
-              </div>
-              <p className="config-users-hint">
-                向机器人发送过消息的用户会出现在此列表，勾选「可主动通知」后 AI 可向该用户推送消息（通知逻辑待实现）
-              </p>
-              {toolUsersLoading ? (
-                <div className="config-users-loading">加载中...</div>
-              ) : toolUsers.length === 0 ? (
-                <div className="config-users-empty">暂无用户，请先进行连接测试并让用户向应用发送消息</div>
-              ) : (
-                <List
-                  size="small"
-                  dataSource={toolUsers}
-                  renderItem={(user) => (
-                    <List.Item
-                      extra={
-                        <Space>
-                          <Checkbox
-                            checked={user.can_notify}
-                            onChange={(e) => handleUserNotifyChange(user, e.target.checked)}
-                          >
-                            可主动通知
-                          </Checkbox>
-                          <Popconfirm
-                            title="确定删除该用户？"
-                            onConfirm={() => handleUserDelete(user)}
-                          >
-                            <Button type="link" size="small" danger icon={<DeleteOutlined />}>
-                              删除
-                            </Button>
-                          </Popconfirm>
-                        </Space>
-                      }
-                    >
-                      <List.Item.Meta
-                        title={user.platform_user_name || user.platform_user_id || '未知用户'}
-                        description={user.platform_user_id}
-                      />
-                    </List.Item>
-                  )}
-                />
-              )}
-            </div>
-          )}
-
           <Form.Item className="modal-actions">
             <Space size="large">
               <Button
@@ -609,6 +652,61 @@ function ChatToolConfig() {
             </div>
           )}
         </div>
+      </Modal>
+
+      <Modal
+        title={usersModalTool ? `${usersModalTool.name} - 用户列表` : '用户列表'}
+        open={usersModalOpen}
+        onCancel={closeUsersModal}
+        footer={null}
+        width={480}
+      >
+        {(usersModalTool?.platform === 'feishu' || usersModalTool?.platform === 'wecom') ? (
+          <>
+            <p className="config-users-hint">
+              向机器人发送过消息的用户会出现在此列表，勾选「可主动通知」后 AI 可向该用户推送消息
+            </p>
+            {toolUsersLoading ? (
+              <div className="config-users-loading">加载中...</div>
+            ) : toolUsers.length === 0 ? (
+              <div className="config-users-empty">暂无用户，请先进行连接测试并让用户向应用发送消息</div>
+            ) : (
+              <List
+                size="small"
+                dataSource={toolUsers}
+                renderItem={(user) => (
+                  <List.Item
+                    extra={
+                      <Space>
+                        <Checkbox
+                          checked={user.can_notify}
+                          onChange={(e) => handleUserNotifyChange(user, e.target.checked, usersModalTool?.id)}
+                        >
+                          可主动通知
+                        </Checkbox>
+                        <Popconfirm
+                          title="确定删除该用户？"
+                          onConfirm={() => handleUserDelete(user, usersModalTool?.id)}
+                        >
+                          <Button type="link" size="small" danger icon={<DeleteOutlined />}>
+                            删除
+                          </Button>
+                        </Popconfirm>
+                      </Space>
+                    }
+                  >
+                    <List.Item.Meta
+                      title={user.platform_user_name || user.platform_user_id || '未知用户'}
+                      description={user.platform_user_id}
+                    />
+                  </List.Item>
+                )}
+              />
+            )}
+          </>
+        ) : (
+          <div className="config-users-empty">当前平台暂无用户列表功能</div>
+        )}
       </Modal>
 
     </div>

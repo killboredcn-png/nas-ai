@@ -123,15 +123,36 @@
   font-weight: 500;
 }
 
-.active-badge {
+.active-badge,
+.status-badge {
   display: inline-flex;
   align-items: center;
   padding: 4px 10px;
-  background: #10a37f;
-  color: white;
   border-radius: 6px;
   font-size: 12px;
   font-weight: 500;
+}
+
+.status-badge.active {
+  background: #10a37f;
+  color: white;
+}
+
+.status-badge.inactive {
+  background: var(--bg-tertiary);
+  color: var(--text-tertiary);
+}
+
+.chat-tool-card-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.chat-tool-card-toggle .toggle-label {
+  font-size: 13px;
+  color: var(--text-secondary);
 }
 
 .chat-tool-name {
@@ -149,6 +170,7 @@
 
 .chat-tool-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
