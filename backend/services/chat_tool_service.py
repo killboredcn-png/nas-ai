@@ -205,13 +205,14 @@ def process_message_and_reply(
             content_to_send = message_content.strip()
             if content_to_send == NEW_SESSION_KEYWORD:
                 content_to_send = '（用户开启了新会话）'
-            # 保存用户消息（使用统一 ChatMessage）
+            # 保存用户消息（使用统一 ChatMessage）；群聊时保存发送者名称便于前端展示
             user_msg = ChatMessage(
                 session_id=session.id,
                 model_id=session.model_id,
                 role='user',
                 content=message_content,
-                platform_message_id=platform_message_id
+                platform_message_id=platform_message_id,
+                platform_user_name=platform_user_name,
             )
             db.session.add(user_msg)
             db.session.commit()

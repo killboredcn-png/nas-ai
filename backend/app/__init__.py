@@ -95,11 +95,14 @@ def create_app() -> Flask:
                 if 'platform_chat_id' not in cs_cols:
                     db.session.execute(text('ALTER TABLE chat_sessions ADD COLUMN platform_chat_id VARCHAR(128)'))
                     db.session.commit()
-            # 迁移：ChatMessage 添加 platform_message_id
+            # 迁移：ChatMessage 添加 platform_message_id、platform_user_name
             if inspector.has_table('chat_messages'):
                 cm_cols = [c['name'] for c in inspector.get_columns('chat_messages')]
                 if 'platform_message_id' not in cm_cols:
                     db.session.execute(text('ALTER TABLE chat_messages ADD COLUMN platform_message_id VARCHAR(128)'))
+                    db.session.commit()
+                if 'platform_user_name' not in cm_cols:
+                    db.session.execute(text('ALTER TABLE chat_messages ADD COLUMN platform_user_name VARCHAR(128)'))
                     db.session.commit()
             # 迁移：chat_tool_sessions -> chat_sessions（若存在旧表）
             if inspector.has_table('chat_tool_sessions'):

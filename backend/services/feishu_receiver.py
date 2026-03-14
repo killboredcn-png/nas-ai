@@ -6,6 +6,7 @@
 同一会话（私聊/群聊）内消息按顺序处理，AI 未回复完时新消息排队等待
 """
 import json
+import re
 import threading
 import uuid
 import time
@@ -82,6 +83,65 @@ def _get_user_info(app_id: str, app_secret: str, user_id: str, user_id_type: str
     return None
 
 
+_bot_open_id_cache: Dict[str, Optional[str]] = {}  # (app_id,) -> bot open_id
+
+
+def _get_bot_open_id(app_id: str, app_secret: str) -> Optional[str]:
+    """获取机器人 open_id，用于判断群聊中是否 @ 了本机器人。结果会缓存。"""
+    cache_key = app_id
+    if cache_key in _bot_open_id_cache:
+        return _bot_open_id_cache[cache_key]
+    token = _get_token(app_id, app_secret)
+    if not token:
+        _bot_open_id_cache[cache_key] = None
+        return None
+    url = f'{FEISHU_API_BASE}/bot/v3/info'
+    headers = {'Authorization': f'Bearer {token}'}
+    try:
+        resp = requests.get(url, headers=headers, timeout=10)
+        data = resp.json()
+        if resp.status_code == 200 and data.get('code') == 0:
+            bot = data.get('data', {}).get('bot', {})
+            oid = bot.get('open_id')
+            _bot_open_id_cache[cache_key] = oid
+            return oid
+    except Exception as e:
+        logger.debug('飞书获取机器人信息失败(将用 content 判断): %s', e)
+    _bot_open_id_cache[cache_key] = None
+    return None
+
+
+def _strip_at_mentions(content: str) -> str:
+    """去掉群聊 @ 消息中的 @ 占位符，不传给 AI。支持 @_user_N 及 <at ...>@_user_N</at> 格式"""
+    if not content:
+        return content
+    # 去掉 <at user_id="xxx">@_user_N</at> 整段
+    s = re.sub(r'<at[^>]*>@_user_\d+</at>\s*', '', content)
+    # 去掉独立的 @_user_N
+    s = re.sub(r'\s*@_user_\d+\s*', ' ', s)
+    return s.strip()
+
+
+def _is_bot_mentioned_in_group(info: dict, app_id: str, app_secret: str) -> bool:
+    """
+    判断群聊消息是否 @ 了本机器人。
+    优先用 mentions 数组 + bot open_id；若无法获取 bot id，则用 content 中是否含 @_user_ 作为启发式判断。
+    """
+    mentions = info.get('mentions') or []
+    bot_open_id = _get_bot_open_id(app_id, app_secret)
+    if bot_open_id:
+        for m in mentions:
+            if not isinstance(m, dict):
+                continue
+            mid = m.get('id') or m.get('open_id')
+            if mid == bot_open_id:
+                return True
+        return False
+    # 无法获取 bot id 时：content 中含 @_user_ 表示有 @ 提及（飞书 @ 的占位格式）
+    content = (info.get('content') or '') or ''
+    return '@_user_' in content
+
+
 def _get_sender_ids(sender: dict) -> list:
     if not isinstance(sender, dict):
         return []
@@ -94,13 +154,49 @@ def _get_sender_ids(sender: dict) -> list:
     return ids
 
 
+def _convert_markdown_for_feishu(content: str) -> str:
+    """
+    将 markdown 转为飞书支持的格式。
+    飞书 lark_md 不支持 > 引用语法，工具调用结果使用的 > 块需转为 - 列表。
+    仅转换行首单个 >（避免误伤代码块中的 >>> 等）。
+    参考：https://open.feishu.cn/document/feishu-cards/card-json-v2-components/content-components/rich-text
+    """
+    if not content:
+        return content
+    lines = content.split('\n')
+    result = []
+    for line in lines:
+        stripped = line.lstrip()
+        # 仅转换 "> " 或 ">xxx"，不转换 ">>" ">>>"（代码块中的 Python 提示符等）
+        if stripped.startswith('>') and not stripped.startswith('>>'):
+            indent = line[: len(line) - len(stripped)]
+            rest = stripped[1:].lstrip()  # 去掉首个 >
+            result.append(indent + ('- ' + rest if rest else '-'))
+        else:
+            result.append(line)
+    return '\n'.join(result)
+
+
 def _reply_message(app_id: str, app_secret: str, message_id: str, content: str) -> bool:
+    """
+    回复飞书消息，使用 interactive 类型支持 Markdown 渲染
+    content 为 Markdown 文本，会包裹在 elements[].tag=markdown 结构中
+    工具调用等 > 引用会先转为飞书支持的 - 列表格式
+    """
     token = _get_token(app_id, app_secret)
     if not token:
         return False
+    content = _convert_markdown_for_feishu(content or '')
     url = f'{FEISHU_API_BASE}/im/v1/messages/{message_id}/reply'
     headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
-    payload = {'content': json.dumps({'text': content}, ensure_ascii=False), 'msg_type': 'text'}
+    # interactive 类型 + markdown 组件，飞书支持加粗、列表、代码块等
+    card_content = {
+        'elements': [{'tag': 'markdown', 'content': content}]
+    }
+    payload = {
+        'msg_type': 'interactive',
+        'content': json.dumps(card_content, ensure_ascii=False),
+    }
     try:
         resp = requests.post(url, headers=headers, json=payload, timeout=10)
         data = resp.json()
@@ -153,12 +249,17 @@ def _extract_message_from_event(data: Any) -> Optional[Dict[str, Any]]:
         sender_id = sender.get('sender_id', {})
         if not isinstance(sender_id, dict):
             sender_id = getattr(sender_id, '__dict__', {}) or {}
+        # mentions: 被 @ 的用户/机器人列表，群聊中 @ 机器人时会有
+        mentions = msg.get('mentions') or ev.get('mentions') or []
+        if not isinstance(mentions, list):
+            mentions = []
         return {
             'message_id': msg_id,
             'content': text,
             'sender': sender_id,
             'chat_id': chat_id,
             'chat_type': chat_type,
+            'mentions': mentions,
         }
     except Exception as e:
         logger.warning(f'解析飞书事件失败: {e}')
@@ -221,6 +322,12 @@ def _run_production_worker(tool_id: int, app_id: str, app_secret: str, sessions_
             '[聊天工具] 收到飞书消息 tool_id=%s message_id=%s sender=%s content=%s',
             tool_id, msg_id, sender, (text[:100] + '...' if len(text) > 100 else text) if text else '(空)'
         )
+        # 群聊仅处理 @ 机器人的消息，私聊处理全部
+        chat_type = info.get('chat_type') or 'p2p'
+        is_group = chat_type in ('group', 'topic_group')
+        if is_group and not _is_bot_mentioned_in_group(info, app_id, app_secret):
+            logger.debug('[聊天工具] 跳过群聊非 @ 消息 tool_id=%s message_id=%s', tool_id, msg_id)
+            return
         platform_user_name = None
         for uid, uid_type in _get_sender_ids(sender):
             platform_user_name = _get_user_info(app_id, app_secret, uid, uid_type)
@@ -259,6 +366,7 @@ def _run_production_worker(tool_id: int, app_id: str, app_secret: str, sessions_
             is_group = chat_type in ('group', 'topic_group')
             chat_key = chat_id if (is_group and chat_id) else (open_id or '')
             if open_id or (is_group and chat_id):
+                message_content = _strip_at_mentions(text or '') if is_group else (text or '')
                 def _do_process_with_lock():
                     lock = _get_chat_lock(tool_id, chat_key)
                     with lock:
@@ -267,7 +375,7 @@ def _run_production_worker(tool_id: int, app_id: str, app_secret: str, sessions_
                             tool_id=tool_id,
                             platform_user_id=open_id or '',
                             platform_user_name=platform_user_name,
-                            message_content=text or '',
+                            message_content=message_content,
                             platform_message_id=msg_id,
                             chat_type=chat_type,
                             platform_chat_id=chat_id,
@@ -320,6 +428,11 @@ def _run_test_only_worker(session_id: str, tool_id: int, app_id: str, app_secret
             '[聊天工具] 收到飞书消息(测试) session=%s message_id=%s sender=%s content=%s',
             session_id[:8], msg_id, sender, (text[:100] + '...' if len(text) > 100 else text) if text else '(空)'
         )
+        chat_type = info.get('chat_type') or 'p2p'
+        is_group = chat_type in ('group', 'topic_group')
+        if is_group and not _is_bot_mentioned_in_group(info, app_id, app_secret):
+            logger.debug('[聊天工具] 跳过群聊非 @ 消息(测试) session=%s', session_id[:8])
+            return
         for uid, uid_type in _get_sender_ids(sender):
             user_name = _get_user_info(app_id, app_secret, uid, uid_type)
             if user_name:

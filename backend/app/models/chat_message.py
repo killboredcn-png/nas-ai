@@ -25,11 +25,12 @@ class ChatMessage(db.Model):
     role = db.Column(db.String(20), nullable=False)  # 'user' or 'assistant'（含工具调用结果）
     content = db.Column(db.Text, nullable=False)
     platform_message_id = db.Column(db.String(128), nullable=True, comment='平台消息ID，如飞书 message_id')
+    platform_user_name = db.Column(db.String(128), nullable=True, comment='发送者名称，群聊时每条消息可不同')
     created_at = db.Column(db.DateTime, default=_now_beijing, comment='创建时间（北京时间）')
 
     def to_dict(self) -> Dict[str, Any]:
         """转换为字典"""
-        return {
+        d = {
             'id': self.id,
             'session_id': self.session_id,
             'model_id': self.model_id,
@@ -37,6 +38,9 @@ class ChatMessage(db.Model):
             'content': self.content,
             'created_at': self.created_at.isoformat() if self.created_at else None,
         }
+        if self.platform_user_name is not None:
+            d['platform_user_name'] = self.platform_user_name
+        return d
 
     def __repr__(self) -> str:
         return f'<ChatMessage {self.role} at {self.created_at}>'

@@ -792,7 +792,9 @@ function Chat() {
                   <div className="message-role">
                     {msg.role === 'user'
                       ? (isChatToolSession
-                          ? (activeSession?.platform_user_name || (activeSession?.is_group_chat ? '群成员' : '用户'))
+                          ? (activeSession?.is_group_chat
+                              ? (msg.platform_user_name ? `群成员：${msg.platform_user_name}` : '群成员')
+                              : (activeSession?.platform_user_name || '用户'))
                           : '你')
                       : activeModel?.name}
                   </div>
