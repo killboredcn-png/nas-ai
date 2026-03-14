@@ -23,8 +23,10 @@ chat_bp = Blueprint('chat', __name__)
 @chat_bp.route('/chat/sessions', methods=['GET'])
 @login_required
 def get_chat_sessions():
-    """获取所有聊天会话列表"""
-    sessions = ChatSession.query.order_by(ChatSession.updated_at.desc()).all()
+    """获取前端聊天会话列表（排除聊天工具会话）"""
+    sessions = ChatSession.query.filter(
+        db.or_(ChatSession.source == 'chat', ChatSession.source.is_(None))
+    ).order_by(ChatSession.updated_at.desc()).all()
     
     return jsonify({
         'sessions': [{
@@ -132,10 +134,11 @@ def delete_session(session_id: int):
 @chat_bp.route('/chat/sessions', methods=['DELETE'])
 @login_required
 def delete_all_sessions():
-    """清空所有历史会话"""
+    """清空前端聊天历史会话（不含聊天工具会话）"""
     try:
-        # 删除所有会话（cascade 会自动删除关联的消息）
-        ChatSession.query.delete()
+        ChatSession.query.filter(
+            db.or_(ChatSession.source == 'chat', ChatSession.source.is_(None))
+        ).delete(synchronize_session=False)
         db.session.commit()
         
         return jsonify({'message': '已清空所有历史会话'}), 200

@@ -490,7 +490,7 @@ function Chat() {
       const { model, session, messages: newMessages } = event.detail
       if (model && session) sessionReceivedRef.current = true
       setActiveModel(model)
-      setActiveSession(session || null)
+      setActiveSession(session ? { ...session, source: session.source } : null)
       setMessages(newMessages ?? [])
       // 清空待处理的工具调用，避免会话切换后工具结果发送到错误的会话
       if (Object.keys(toolCallsRef.current).length > 0) {
@@ -530,6 +530,10 @@ function Chat() {
     if (location.pathname.includes('/chat')) {
       window.dispatchEvent(new CustomEvent('chatNeedSession'))
     }
+
+    window.addEventListener('switchChatModel', handleSwitchModel)
+    window.addEventListener('newChat', handleNewChatEvent)
+    window.addEventListener('userAvatarUpdated', handleUserAvatarUpdated)
 
     return () => {
       window.removeEventListener('switchChatModel', handleSwitchModel)
@@ -624,7 +628,10 @@ function Chat() {
     return () => { if (emptyMsgCleanupRef.current) clearTimeout(emptyMsgCleanupRef.current) }
   }, [messages, sending, waitingForAiAfterTool, isStreaming, waitingForResponse, waitingForContent])
 
+  const isChatToolSession = activeSession?.source === 'chat_tool'
+
   const handleSendMessage = () => {
+    if (isChatToolSession) return
     if (!inputMessage.trim() || !activeModel || sending || isStreaming || waitingForResponse || waitingForAiAfterTool || waitingForContent) return
 
     const userMsg = inputMessage.trim()
@@ -740,7 +747,12 @@ function Chat() {
             <img src={logo} alt="NAS AI" className="welcome-logo" />
             <h1>NAS AI</h1>
             <p className="welcome-subtitle">智能存储管理系统</p>
-            <p className="welcome-text">当前模型：<strong>{activeModel.name}</strong></p>
+            <p className="welcome-text">
+              当前模型：<strong>{activeModel.name}</strong>
+              {isChatToolSession && (
+                <span className="chat-tool-badge"> · 聊天工具会话（仅查看）</span>
+              )}
+            </p>
             <div className="connection-status-wrapper">
               <ConnectionStatus />
             </div>
@@ -778,7 +790,11 @@ function Chat() {
                 </div>
                 <div className="message-content">
                   <div className="message-role">
-                    {msg.role === 'user' ? '你' : activeModel.name}
+                    {msg.role === 'user'
+                      ? (isChatToolSession
+                          ? (activeSession?.platform_user_name || (activeSession?.is_group_chat ? '群成员' : '用户'))
+                          : '你')
+                      : activeModel?.name}
                   </div>
                   <div className="message-text">
                     {msg.role === 'user' ? (
@@ -786,7 +802,7 @@ function Chat() {
                     ) : msg.role === 'assistant' ? (
                       <>
                         <AssistantMessageContent
-                          content={msg.parts ? JSON.stringify({ t: 'a', p: msg.parts }) : msg.content}
+                          content={msg.parts ? JSON.stringify({ t: 'a', p: msg.parts }) : (msg.content ?? '')}
                           isStreaming={msg.isStreaming}
                         />
                         {(() => {
@@ -816,13 +832,15 @@ function Chat() {
 
       <div className="input-area">
         <div className="input-header">
-          <Button
-            className="new-chat-btn"
-            icon={<EditOutlined />}
-            onClick={handleNewChatButtonClick}
-          >
-            新对话
-          </Button>
+          {!isChatToolSession && (
+            <Button
+              className="new-chat-btn"
+              icon={<EditOutlined />}
+              onClick={handleNewChatButtonClick}
+            >
+              新对话
+            </Button>
+          )}
           <ConnectionStatus />
         </div>
 
@@ -834,8 +852,8 @@ function Chat() {
             onKeyDown={handleKeyDown}
             onCompositionStart={handleCompositionStart}
             onCompositionEnd={handleCompositionEnd}
-            placeholder="给 NAS AI 发送消息..."
-            disabled={sending || isStreaming || waitingForResponse || waitingForAiAfterTool || waitingForContent}
+            placeholder={isChatToolSession ? '此会话来自聊天工具，仅可查看' : '给 NAS AI 发送消息...'}
+            disabled={isChatToolSession || sending || isStreaming || waitingForResponse || waitingForAiAfterTool || waitingForContent}
             rows={1}
           />
           <Button
@@ -843,7 +861,7 @@ function Chat() {
             className="send-btn"
             icon={<SendOutlined />}
             onClick={handleSendMessage}
-            disabled={sending || isStreaming || waitingForResponse || waitingForAiAfterTool || waitingForContent || !inputMessage.trim()}
+            disabled={isChatToolSession || sending || isStreaming || waitingForResponse || waitingForAiAfterTool || waitingForContent || !inputMessage.trim()}
           />
         </div>
         <p className="input-hint">按 Enter 发送，Shift + Enter 换行</p>

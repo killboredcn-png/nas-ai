@@ -232,9 +232,128 @@
 
 .modal-actions {
   display: flex;
-  gap: 12px;
+  gap: 24px;
   justify-content: flex-end;
   margin-top: 24px;
+}
+
+.modal-actions .ant-space {
+  gap: 24px !important;
+}
+
+.config-test-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px dashed var(--border-color);
+}
+
+.config-test-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.config-test-content {
+  min-height: 60px;
+}
+
+.config-test-status {
+  padding: 16px;
+  background: var(--bg-tertiary);
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.config-test-waiting-hint {
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: rgba(16, 163, 127, 0.1);
+  border: 1px solid rgba(16, 163, 127, 0.3);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+.config-test-status-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.config-test-status-label {
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.config-test-status-value {
+  word-break: break-all;
+}
+
+.config-test-status-value.status-waiting {
+  color: var(--text-secondary);
+}
+
+.config-test-status-value.status-replied {
+  color: #10a37f;
+}
+
+.config-test-status-value.status-reply_failed,
+.config-test-status-value.status-error {
+  color: #e74c3c;
+}
+
+.config-test-received {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+.config-test-received-label {
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.config-test-received-content {
+  padding: 8px 12px;
+  background: var(--bg-secondary);
+  border-radius: 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.config-users-section {
+  margin-top: 16px;
+}
+
+.config-users-hint {
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin: 0 0 12px 0;
+  line-height: 1.5;
+}
+
+.config-users-loading,
+.config-users-empty {
+  padding: 16px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.config-users-section .ant-list-item {
+  padding: 8px 0;
+}
+
+.config-users-section .ant-list-item-meta-title {
+  font-size: 13px;
+}
+
+.config-users-section .ant-list-item-meta-description {
+  font-size: 12px;
+  color: var(--text-tertiary);
 }
 
 .chat-tool-config-container::-webkit-scrollbar {

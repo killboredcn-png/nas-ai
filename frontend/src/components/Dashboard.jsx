@@ -18,7 +18,7 @@ import {
 import { Button, Dropdown, message, Popconfirm } from 'antd'
 import ThemeToggle from './ThemeToggle'
 import './Dashboard.css'
-import { authAPI, chatAPI, modelsAPI } from '../api'
+import { authAPI, chatAPI, chatToolsAPI, modelsAPI } from '../api'
 import logo from '../assets/logo.png'
 
 const MENU_ITEMS = [
@@ -165,10 +165,16 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
 
   const fetchSessions = async () => {
     try {
-      console.log('Fetching sessions...')
-      const data = await chatAPI.getSessions()
-      console.log('Sessions data:', data)
-      setSessions(data.sessions || [])
+      const [chatData, toolData] = await Promise.all([
+        chatAPI.getSessions(),
+        chatToolsAPI.getSessions()
+      ])
+      const chatSessions = (chatData.sessions || []).map(s => ({ ...s, source: 'chat' }))
+      const toolSessions = (toolData.sessions || []).map(s => ({ ...s, source: 'chat_tool' }))
+      const merged = [...chatSessions, ...toolSessions].sort(
+        (a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0)
+      )
+      setSessions(merged)
     } catch (err) {
       console.error('获取会话列表失败:', err)
     }
@@ -222,7 +228,10 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
     const handleChatNeedSession = async () => {
       if (!activeSession || !activeModel) return
       try {
-        const data = await chatAPI.getSessionMessages(activeSession.id)
+        const isChatTool = activeSession.source === 'chat_tool'
+        const data = isChatTool
+          ? await chatToolsAPI.getSessionMessages(activeSession.id)
+          : await chatAPI.getSessionMessages(activeSession.id)
         const messages = data.messages || []
         window.dispatchEvent(new CustomEvent('switchChatModel', {
           detail: {
@@ -243,28 +252,33 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
     }
   }, [activeSession, activeModel])
 
-  const handleSelectSession = async (sessionId) => {
+  const handleSelectSession = async (session) => {
+    const sessionId = session.id
+    const isChatTool = session.source === 'chat_tool'
     try {
-      console.log('Selecting session:', sessionId)
-      const data = await chatAPI.getSessionMessages(sessionId)
-      const session = data.session
+      const data = isChatTool
+        ? await chatToolsAPI.getSessionMessages(sessionId)
+        : await chatAPI.getSessionMessages(sessionId)
+      const sess = data.session || session
       const messages = data.messages || []
+      let model = models.find(m => m.id === sess.model_id)
+      if (!model && sess.model_id && sess.model_name) {
+        model = { id: sess.model_id, name: sess.model_name }
+      }
 
-      setActiveSession(session)
-      setActiveModel(models.find(m => m.id === session.model_id))
+      setActiveSession({ ...sess, source: session.source })
+      setActiveModel(model)
 
-      // 导航到聊天页面
       navigate('/chat')
 
-      // 通知聊天页面加载会话，同时通知 Dashboard 同步 activeSession 状态
       window.dispatchEvent(new CustomEvent('switchChatModel', {
         detail: {
-          model: models.find(m => m.id === session.model_id),
-          session: session,
+          model: model,
+          session: { ...sess, source: session.source },
           messages: messages
         }
       }))
-      message.success(`已加载会话：${session.title || '会话 ' + session.id}`)
+      message.success(`已加载会话：${sess.title || '会话 ' + sess.id}`)
     } catch (err) {
       console.error('加载会话失败:', err)
       message.error('加载失败，请重试')
@@ -297,14 +311,19 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
     }
   }
 
-  const handleDeleteSession = async (sessionId, e) => {
+  const handleDeleteSession = async (session, e) => {
     e.stopPropagation()
+    const sessionId = session.id
+    const isChatTool = session.source === 'chat_tool'
     try {
-      await chatAPI.deleteSession(sessionId)
+      if (isChatTool) {
+        await chatToolsAPI.deleteSession(sessionId)
+      } else {
+        await chatAPI.deleteSession(sessionId)
+      }
       message.success('会话已删除')
       fetchSessions()
-      // 如果删除的是当前会话，清空 activeSession
-      if (activeSession?.id === sessionId) {
+      if (activeSession?.id === sessionId && (activeSession?.source || 'chat') === (session.source || 'chat')) {
         setActiveSession(null)
         window.dispatchEvent(new CustomEvent('newChat', {
           detail: { session: null }
@@ -323,11 +342,13 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
     }
     
     try {
-      await chatAPI.clearAllSessions()
+      await Promise.all([
+        chatAPI.clearAllSessions(),
+        chatToolsAPI.clearAllSessions()
+      ])
       message.success('已清空所有历史会话')
       setSessions([])
       setActiveSession(null)
-      // 通知聊天页面清空会话
       window.dispatchEvent(new CustomEvent('newChat', {
         detail: { session: null }
       }))
@@ -432,9 +453,9 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
               ) : (
                 sessions.map((session) => (
                   <div
-                    key={session.id}
-                    className={`history-item ${activeSession?.id === session.id ? 'active' : ''}`}
-                    onClick={() => handleSelectSession(session.id)}
+                    key={`${session.source || 'chat'}-${session.id}`}
+                    className={`history-item ${activeSession?.id === session.id && (activeSession?.source || 'chat') === (session.source || 'chat') ? 'active' : ''}`}
+                    onClick={() => handleSelectSession(session)}
                   >
                     <div className="history-content">
                       <div className="history-name">
@@ -445,7 +466,7 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
                       type="text"
                       className="delete-session-btn"
                       icon={<DeleteOutlined />}
-                      onClick={(e) => handleDeleteSession(session.id, e)}
+                      onClick={(e) => handleDeleteSession(session, e)}
                     />
                   </div>
                 ))

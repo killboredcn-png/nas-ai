@@ -19,6 +19,7 @@ from app.models.system_context import SystemContext
 from app.models.skill import Skill
 from app.models.tool import Tool
 from app.models.chat_tool import ChatTool
+from app.models.chat_tool_user import ChatToolUser
 
 from utils.logger import info
 from utils.errors import handle_api_error, handle_exception
@@ -79,7 +80,59 @@ def create_app() -> Flask:
                 if 'avatar_url' not in ai_cols:
                     db.session.execute(text('ALTER TABLE ai_models ADD COLUMN avatar_url VARCHAR(512)'))
                     db.session.commit()
-        except Exception:
+            # 迁移：ChatSession 支持聊天工具
+            if inspector.has_table('chat_sessions'):
+                cs_cols = [c['name'] for c in inspector.get_columns('chat_sessions')]
+                if 'source' not in cs_cols:
+                    db.session.execute(text('ALTER TABLE chat_sessions ADD COLUMN source VARCHAR(20) DEFAULT \'chat\''))
+                    db.session.commit()
+                if 'chat_tool_id' not in cs_cols:
+                    db.session.execute(text('ALTER TABLE chat_sessions ADD COLUMN chat_tool_id INTEGER'))
+                    db.session.commit()
+                if 'chat_tool_user_id' not in cs_cols:
+                    db.session.execute(text('ALTER TABLE chat_sessions ADD COLUMN chat_tool_user_id INTEGER'))
+                    db.session.commit()
+                if 'platform_chat_id' not in cs_cols:
+                    db.session.execute(text('ALTER TABLE chat_sessions ADD COLUMN platform_chat_id VARCHAR(128)'))
+                    db.session.commit()
+            # 迁移：ChatMessage 添加 platform_message_id
+            if inspector.has_table('chat_messages'):
+                cm_cols = [c['name'] for c in inspector.get_columns('chat_messages')]
+                if 'platform_message_id' not in cm_cols:
+                    db.session.execute(text('ALTER TABLE chat_messages ADD COLUMN platform_message_id VARCHAR(128)'))
+                    db.session.commit()
+            # 迁移：chat_tool_sessions -> chat_sessions（若存在旧表）
+            if inspector.has_table('chat_tool_sessions'):
+                from app.models.chat_session import ChatSession
+                from app.models.chat_message import ChatMessage
+                old_sessions = db.session.execute(text('SELECT id, chat_tool_id, chat_tool_user_id, model_id, title, created_at, updated_at FROM chat_tool_sessions')).fetchall()
+                id_map = {}  # old_id -> (new_id, model_id)
+                for row in old_sessions:
+                    ns = ChatSession(
+                        model_id=row[3], title=row[4],
+                        source='chat_tool', chat_tool_id=row[1], chat_tool_user_id=row[2],
+                        created_at=row[5], updated_at=row[6]
+                    )
+                    db.session.add(ns)
+                    db.session.flush()
+                    id_map[row[0]] = (ns.id, row[3])
+                db.session.commit()
+                if inspector.has_table('chat_tool_messages'):
+                    old_msgs = db.session.execute(text('SELECT session_id, role, content, platform_message_id, created_at FROM chat_tool_messages')).fetchall()
+                    for row in old_msgs:
+                        mapped = id_map.get(row[0])
+                        if mapped:
+                            new_sid, model_id = mapped
+                            m = ChatMessage(session_id=new_sid, model_id=model_id, role=row[1], content=row[2] or '',
+                                            platform_message_id=row[3], created_at=row[4])
+                            db.session.add(m)
+                    db.session.commit()
+                db.session.execute(text('DROP TABLE IF EXISTS chat_tool_messages'))
+                db.session.execute(text('DROP TABLE IF EXISTS chat_tool_sessions'))
+                db.session.commit()
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
             pass
 
         # 检查并创建 admin 用户

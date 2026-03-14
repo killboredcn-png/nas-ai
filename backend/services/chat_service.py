@@ -2,7 +2,7 @@
 提供高级流式聊天入口：带记忆、工具和上下文
 """
 from typing import Any, Dict, List, Optional, Generator, Tuple
-from datetime import datetime, timezone
+from datetime import datetime
 import os
 import time
 import json
@@ -118,7 +118,8 @@ def _get_current_time_str() -> str:
         now = datetime.now(beijing_tz)
         return now.strftime('%Y-%m-%d %H:%M:%S')
     except Exception:
-        return datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S')
+        from utils.datetime_utils import now_beijing
+        return now_beijing().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def _get_system_context() -> str:
@@ -547,6 +548,129 @@ def chat_simple(
             'success': False,
             'error': f'处理失败：{str(e)}'
         }
+
+
+def chat_advanced_with_history(
+    model_id: int,
+    message: str,
+    history: List[Dict[str, str]],
+    chat_mode: str = 'chat',
+    max_tokens: int = 4096,
+    temperature: float = 0.7,
+    enable_tools: bool = True,
+    enable_memory: bool = True,
+    max_history_messages: int = 20,
+    max_tool_iterations: int = 10,
+    session_id: Optional[int] = None,
+    save_model_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    带外部历史的聊天函数
+    用于聊天工具等场景，历史消息由调用方提供
+    当 session_id 和 save_model_id 提供时，将工具调用链保存到 ChatMessage（与前端一致）
+    
+    Args:
+        model_id: 模型 ID
+        message: 用户消息
+        history: 历史消息列表 [{'role': 'user'|'assistant', 'content': '...'}, ...]
+        session_id: 可选，提供时保存工具调用到 ChatMessage
+        save_model_id: 可选，与 session_id 配合使用
+    Returns:
+        { success, response, error }
+    """
+    try:
+        model = AIModel.query.get(model_id)
+        if not model:
+            return {'success': False, 'error': '模型不存在'}
+        # 构建系统消息（与 chat_stream_advanced 一致）
+        system_messages = []
+        if enable_memory:
+            soul = _load_soul_memory()
+            if soul:
+                system_messages.append({'role': 'system', 'content': f"# AI 灵魂记忆\n\n{soul}"})
+            rules = _load_rules_memory()
+            if rules:
+                system_messages.append({'role': 'system', 'content': f"# AI 沟通规则\n\n{rules}"})
+            long_term = _load_long_term_memory()
+            daily = _load_recent_daily_memories()
+            if long_term or daily:
+                parts = [f"# 长期记忆\n\n{long_term}"] if long_term else []
+                if daily:
+                    parts.append(f"# 近期每日记录\n\n{daily}")
+                if parts:
+                    system_messages.append({'role': 'system', 'content': "\n\n".join(parts)})
+        system_messages.append({'role': 'system', 'content': _get_system_context()})
+        system_messages.append({'role': 'system', 'content': f"当前时间（北京时间）：{_get_current_time_str()}"})
+        if chat_mode == 'task':
+            system_messages.append({'role': 'system', 'content': "## 当前模式：任务模式\n\n你正在帮助用户执行具体任务。"})
+        else:
+            system_messages.append({'role': 'system', 'content': "## 当前模式：聊天模式\n\n你正在与用户进行日常对话。"})
+        # 限制历史长度
+        history_limited = history[-(max_history_messages * 2):] if history else []
+        messages = system_messages + [{'role': m['role'], 'content': m['content']} for m in history_limited] + [{'role': 'user', 'content': message}]
+        tools_schema = _build_tools_schema() if enable_tools else []
+        api_base = model.api_base
+        headers = {'Content-Type': 'application/json', 'Authorization': f'Bearer {model.api_key}'}
+        full_response = ""
+        iteration = 0
+        while iteration < max_tool_iterations:
+            iteration += 1
+            payload = {
+                'model': model.name,
+                'messages': messages,
+                'max_tokens': max_tokens,
+                'temperature': temperature,
+                'stream': False,
+            }
+            if tools_schema:
+                payload['tools'] = tools_schema
+                payload['tool_choice'] = 'auto'
+            resp = post_with_retry(f'{api_base}/chat/completions', headers=headers, json=payload, timeout=120)
+            if resp.status_code != 200:
+                try:
+                    err = resp.json().get('error', {}).get('message', '未知错误')
+                except Exception:
+                    err = f'HTTP {resp.status_code}'
+                return {'success': False, 'error': err}
+            result = resp.json()
+            choice = result.get('choices', [{}])[0]
+            msg = choice.get('message', {})
+            content = (msg.get('content') or '').strip()
+            tool_calls = msg.get('tool_calls') or []
+            if content:
+                full_response += content
+            if not tool_calls:
+                break
+            # 保存工具调用前的 AI 文本（若有）
+            if session_id and save_model_id and content:
+                _save_message(session_id, save_model_id, 'assistant', content)
+            # 添加 assistant 消息（含 tool_calls）和 tool 结果
+            asst_msg = {'role': 'assistant', 'content': content or None}
+            if tool_calls:
+                asst_msg['tool_calls'] = tool_calls
+            messages.append(asst_msg)
+            for tc in tool_calls:
+                fn = tc.get('function', {})
+                name = fn.get('name', '')
+                args_str = fn.get('arguments', '{}')
+                try:
+                    args = json.loads(args_str) if args_str else {}
+                except json.JSONDecodeError:
+                    args = {}
+                success, tool_result = _execute_tool(name, args)
+                if session_id and save_model_id:
+                    _save_tool_call_result(
+                        session_id, save_model_id, name, args, tool_result, success
+                    )
+                messages.append({
+                    'role': 'tool',
+                    'tool_call_id': tc.get('id', ''),
+                    'content': json.dumps(tool_result, ensure_ascii=False)
+                })
+        return {'success': True, 'response': full_response.strip()}
+    except Exception as e:
+        logger.exception(f"chat_advanced_with_history 异常: {e}")
+        return {'success': False, 'error': str(e)}
 
 
 def chat_advanced(
@@ -1150,7 +1274,8 @@ def chat_stream_advanced(
         
         # 更新会话时间
         if chat_session:
-            chat_session.updated_at = datetime.now(timezone.utc)
+            from utils.datetime_utils import now_beijing
+            chat_session.updated_at = now_beijing()
             # 如果还没有标题（这种情况不应该发生，但为了安全保留）
             if not chat_session.title and message:
                 # 使用用户消息生成标题（前 50 个字）

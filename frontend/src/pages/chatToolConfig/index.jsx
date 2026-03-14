@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
-import { Button, Input, Select, Modal, message, Form, Switch, Popconfirm } from 'antd'
-import { PlusOutlined, EditOutlined, DeleteOutlined, FileTextOutlined } from '@ant-design/icons'
+import { useState, useEffect, useRef } from 'react'
+import { Button, Input, Select, Modal, message, Form, Switch, Popconfirm, Space, Checkbox, List } from 'antd'
+import { PlusOutlined, EditOutlined, DeleteOutlined, FileTextOutlined, PlayCircleOutlined } from '@ant-design/icons'
 import { chatToolsAPI } from '../../api'
 import MarkdownRenderer from '../../components/MarkdownRenderer'
 import './ChatToolConfig.css'
@@ -46,6 +46,12 @@ function ChatToolConfig() {
   const [docPanelOpen, setDocPanelOpen] = useState(false)
   const [docContent, setDocContent] = useState('')
   const [docLoading, setDocLoading] = useState(false)
+  const [testLoading, setTestLoading] = useState(false)
+  const [testSessionId, setTestSessionId] = useState(null)
+  const [testStatus, setTestStatus] = useState(null)
+  const testSuccessShownRef = useRef(false)
+  const [toolUsers, setToolUsers] = useState([])
+  const [toolUsersLoading, setToolUsersLoading] = useState(false)
   const [form] = Form.useForm()
 
   useEffect(() => {
@@ -122,8 +128,26 @@ function ChatToolConfig() {
     setShowModal(true)
   }
 
+  const fetchToolUsers = async (toolId) => {
+    if (!toolId) return
+    try {
+      setToolUsersLoading(true)
+      const res = await chatToolsAPI.getUsers(toolId)
+      setToolUsers(res.data || [])
+    } catch {
+      setToolUsers([])
+    } finally {
+      setToolUsersLoading(false)
+    }
+  }
+
   const openEditModal = (tool, withDoc = false) => {
     setEditingTool(tool)
+    if (tool?.platform === 'feishu') {
+      fetchToolUsers(tool.id)
+    } else {
+      setToolUsers([])
+    }
     const config = tool.config || {}
     const fields = PLATFORM_CONFIG_FIELDS[tool.platform] || []
     const initialValues = {
@@ -171,6 +195,120 @@ function ChatToolConfig() {
       openDocPanel(currentPlatform)
     }
   }, [currentPlatform])
+
+  const buildTestParams = () => {
+    const platform = form.getFieldValue('platform') || currentPlatform
+    const fields = PLATFORM_CONFIG_FIELDS[platform] || []
+    const config = {}
+    fields.forEach(({ key }) => {
+      const val = form.getFieldValue(key)
+      if (val !== undefined && val !== '' && val !== '****') {
+        config[key] = val
+      }
+    })
+    const base = editingTool ? { tool_id: editingTool.id } : { platform }
+    return { ...base, config: Object.keys(config).length ? config : undefined }
+  }
+
+  const handleStartTest = async () => {
+    const params = buildTestParams()
+    if (!editingTool && (!params.config?.app_id || !params.config?.app_secret)) {
+      message.warning('请先填写 App ID 和 App Secret')
+      return
+    }
+    try {
+      setTestLoading(true)
+      setTestStatus(null)
+      setTestSessionId(null)
+      const res = await chatToolsAPI.testFeishuStart(params)
+      if (res.success && res.session_id) {
+        setTestSessionId(res.session_id)
+        setTestStatus({ status: 'waiting' })
+        message.info('测试已启动，请在飞书中向应用发送一条消息')
+      } else {
+        message.error(res.error || '启动测试失败')
+      }
+    } catch (err) {
+      message.error(err.message || '启动测试失败')
+    } finally {
+      setTestLoading(false)
+    }
+  }
+
+  const handleUserNotifyChange = async (user, checked) => {
+    if (!editingTool?.id) return
+    try {
+      await chatToolsAPI.updateUser(editingTool.id, user.id, { can_notify: checked })
+      setToolUsers((prev) =>
+        prev.map((u) => (u.id === user.id ? { ...u, can_notify: checked } : u))
+      )
+    } catch {
+      message.error('更新失败')
+    }
+  }
+
+  const handleUserDelete = async (user) => {
+    if (!editingTool?.id) return
+    try {
+      await chatToolsAPI.deleteUser(editingTool.id, user.id)
+      setToolUsers((prev) => prev.filter((u) => u.id !== user.id))
+      message.success('已删除')
+    } catch {
+      message.error('删除失败')
+    }
+  }
+
+  const handleStopTest = async () => {
+    if (testSessionId) {
+      try {
+        await chatToolsAPI.testFeishuStop(testSessionId)
+      } catch {
+        // 忽略错误，仍清理本地状态
+      }
+    }
+    setTestSessionId(null)
+    setTestStatus(null)
+  }
+
+  useEffect(() => {
+    if (!testSessionId) return
+    testSuccessShownRef.current = false
+    const timer = setInterval(async () => {
+      try {
+        const res = await chatToolsAPI.testFeishuStatus(testSessionId)
+        if (res.success && res.data) {
+          setTestStatus(res.data)
+          if (res.data.status === 'replied' && !testSuccessShownRef.current) {
+            testSuccessShownRef.current = true
+            message.success('测试完成：已收到消息并回复成功')
+            if (editingTool?.id && res.data.received_message?.sender) {
+              const sender = res.data.received_message.sender
+              const openId = sender.open_id || sender.user_id
+              if (openId) {
+                try {
+                  await chatToolsAPI.addUser(editingTool.id, {
+                    platform_user_id: openId,
+                    platform_user_name: sender.name || undefined,
+                    platform: 'feishu',
+                  })
+                  fetchToolUsers(editingTool.id)
+                } catch {
+                  // 忽略保存失败
+                }
+              }
+            }
+          } else if (res.data.status === 'reply_failed' && !testSuccessShownRef.current) {
+            testSuccessShownRef.current = true
+            message.warning('已收到消息，但回复失败')
+          }
+        }
+      } catch {
+        // 会话过期或不存在，停止轮询并重置状态
+        setTestSessionId(null)
+      }
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [testSessionId, editingTool?.id])
 
   return (
     <div className="chat-tool-config-container">
@@ -252,6 +390,9 @@ function ChatToolConfig() {
           setDocPanelOpen(false)
           form.resetFields()
           setEditingTool(null)
+          setTestSessionId(null)
+          setTestStatus(null)
+          setToolUsers([])
         }}
         footer={null}
         width={docPanelOpen ? 1000 : 520}
@@ -322,6 +463,50 @@ function ChatToolConfig() {
                 )}
               </Form.Item>
             ))}
+            {currentPlatform === 'feishu' && (
+              <div className="config-test-section">
+                <span className="config-test-label">连接测试</span>
+                <div className="config-test-content">
+                  {!testSessionId ? (
+                    <Button
+                      type="primary"
+                      icon={<PlayCircleOutlined />}
+                      loading={testLoading}
+                      onClick={handleStartTest}
+                    >
+                      开始测试
+                    </Button>
+                  ) : (
+                    <div className="config-test-status">
+                      <div className="config-test-waiting-hint">
+                        请在飞书中向该应用发送任意一条消息（私聊或群聊均可）
+                      </div>
+                      <div className="config-test-status-row">
+                        <span className="config-test-status-label">状态：</span>
+                        <span className={`config-test-status-value status-${testStatus?.status || 'waiting'}`}>
+                          {testStatus?.status === 'waiting' && '正在等待用户发送消息...'}
+                          {testStatus?.status === 'received' && '已收到消息'}
+                          {testStatus?.status === 'replied' && '测试完成：已回复「测试成功」'}
+                          {testStatus?.status === 'reply_failed' && '已收到消息，回复失败'}
+                          {testStatus?.status === 'error' && (testStatus?.error || '连接失败')}
+                        </span>
+                      </div>
+                      {testStatus?.received_message && (
+                        <div className="config-test-received">
+                          <div className="config-test-received-label">收到的消息：</div>
+                          <div className="config-test-received-content">
+                            {testStatus.received_message.content || '(空)'}
+                          </div>
+                        </div>
+                      )}
+                      <Button size="small" onClick={handleStopTest} style={{ marginTop: 12 }}>
+                        停止测试
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           <Form.Item
@@ -332,20 +517,73 @@ function ChatToolConfig() {
             <Switch />
           </Form.Item>
 
+          {editingTool?.id && currentPlatform === 'feishu' && (
+            <div className="config-section config-users-section">
+              <div className="config-section-header">
+                <h4 className="config-section-title">消息用户列表</h4>
+              </div>
+              <p className="config-users-hint">
+                向机器人发送过消息的用户会出现在此列表，勾选「可主动通知」后 AI 可向该用户推送消息（通知逻辑待实现）
+              </p>
+              {toolUsersLoading ? (
+                <div className="config-users-loading">加载中...</div>
+              ) : toolUsers.length === 0 ? (
+                <div className="config-users-empty">暂无用户，请先进行连接测试并让用户向应用发送消息</div>
+              ) : (
+                <List
+                  size="small"
+                  dataSource={toolUsers}
+                  renderItem={(user) => (
+                    <List.Item
+                      extra={
+                        <Space>
+                          <Checkbox
+                            checked={user.can_notify}
+                            onChange={(e) => handleUserNotifyChange(user, e.target.checked)}
+                          >
+                            可主动通知
+                          </Checkbox>
+                          <Popconfirm
+                            title="确定删除该用户？"
+                            onConfirm={() => handleUserDelete(user)}
+                          >
+                            <Button type="link" size="small" danger icon={<DeleteOutlined />}>
+                              删除
+                            </Button>
+                          </Popconfirm>
+                        </Space>
+                      }
+                    >
+                      <List.Item.Meta
+                        title={user.platform_user_name || user.platform_user_id || '未知用户'}
+                        description={user.platform_user_id}
+                      />
+                    </List.Item>
+                  )}
+                />
+              )}
+            </div>
+          )}
+
           <Form.Item className="modal-actions">
-            <Button
+            <Space size="large">
+              <Button
               onClick={() => {
                 setShowModal(false)
                 setDocPanelOpen(false)
                 form.resetFields()
                 setEditingTool(null)
+                setTestSessionId(null)
+                setTestStatus(null)
+                setToolUsers([])
               }}
-            >
-              取消
-            </Button>
-            <Button type="primary" htmlType="submit">
-              {editingTool ? '保存修改' : '添加'}
-            </Button>
+              >
+                取消
+              </Button>
+              <Button type="primary" htmlType="submit">
+                {editingTool ? '保存修改' : '添加'}
+              </Button>
+            </Space>
           </Form.Item>
         </Form>
           </div>
@@ -372,6 +610,7 @@ function ChatToolConfig() {
           )}
         </div>
       </Modal>
+
     </div>
   )
 }
