@@ -78,21 +78,42 @@ start_server() {
     find . -type f -name "*.pyc" -delete 2>/dev/null || true
 
     # 启动前确保端口未被占用（终止占用进程及其子进程）
+    # 优先尝试 fuser -k（简单直接），否则用 get_port_pids + kill_process_tree
+    echo -e "${BLUE}检查端口 $SERVER_PORT...${NC}"
+    if command -v fuser >/dev/null 2>&1; then
+        if fuser -k $SERVER_PORT/tcp 2>/dev/null; then
+            echo -e "${YELLOW}已通过 fuser 释放端口${NC}"
+            sleep 2
+        fi
+    fi
     local port_pids
-    port_pids=$(lsof -ti :$SERVER_PORT 2>/dev/null)
+    port_pids=$(get_port_pids $SERVER_PORT)
     if [ -n "$port_pids" ]; then
-        echo -e "${YELLOW}端口 $SERVER_PORT 被占用，正在终止...${NC}"
+        echo -e "${YELLOW}端口 $SERVER_PORT 被占用 (PID: $port_pids)，正在终止...${NC}"
         for ppid in $port_pids; do
-            kill_process_tree "$ppid" TERM
+            [ -n "$ppid" ] && kill_process_tree "$ppid" TERM
         done
-        sleep 2
-        port_pids=$(lsof -ti :$SERVER_PORT 2>/dev/null)
+        sleep 3
+        port_pids=$(get_port_pids $SERVER_PORT)
         if [ -n "$port_pids" ]; then
             for ppid in $port_pids; do
-                kill_process_tree "$ppid" 9
+                [ -n "$ppid" ] && kill_process_tree "$ppid" 9
             done
+            sleep 2
         fi
-        sleep 1
+    fi
+    # 再次确认端口已释放；若仍占用则尝试按进程名清理 run.py
+    port_pids=$(get_port_pids $SERVER_PORT)
+    if [ -n "$port_pids" ]; then
+        echo -e "${YELLOW}端口仍被占用，尝试按进程名清理 run.py...${NC}"
+        kill_run_py_by_name
+        sleep 2
+        port_pids=$(get_port_pids $SERVER_PORT)
+    fi
+    if [ -n "$port_pids" ]; then
+        echo -e "${RED}端口 $SERVER_PORT 仍被占用，无法启动。请手动执行: kill -9 $port_pids${NC}"
+        cd "$PROJECT_ROOT"
+        return 1
     fi
 
     echo -e "${YELLOW}启动服务（端口：$SERVER_PORT）...${NC}"
@@ -101,26 +122,47 @@ start_server() {
     SERVER_PID=$!
     echo "$SERVER_PID" > "$SERVER_PID_FILE"
 
-    # 等待服务启动（最多等待 10 秒）
+    # 等待服务启动（最多等待 30 秒，NAS 上 sync_production_receivers 可能较慢）
     echo -e "${BLUE}等待服务启动...${NC}"
-    for i in {1..10}; do
-        if curl -s http://localhost:$SERVER_PORT > /dev/null 2>&1; then
+    WAIT_MAX=30
+    i=1
+    while [ $i -le $WAIT_MAX ]; do
+        if curl -s -o /dev/null --connect-timeout 2 "http://127.0.0.1:$SERVER_PORT/" 2>/dev/null; then
             echo -e "${GREEN}✅ NAS AI 服务已启动，PID: $SERVER_PID${NC}"
             echo -e "${BLUE}访问地址：http://localhost:$SERVER_PORT${NC}"
             echo -e "${YELLOW}日志文件：$SERVER_LOG${NC}"
             cd "$PROJECT_ROOT"
             return 0
         fi
+        printf "\r${BLUE}等待中... %d/%d 秒${NC}" "$i" "$WAIT_MAX"
         sleep 1
+        i=$((i + 1))
     done
+    echo ""
 
     # 启动失败
-    echo -e "${RED}❌ 服务启动失败！请检查日志：$SERVER_LOG${NC}"
+    echo -e "${RED}❌ 服务启动超时（${WAIT_MAX}秒）！请检查日志：$SERVER_LOG${NC}"
     echo -e "${RED}最近 10 行日志：${NC}"
     tail -n 10 "$SERVER_LOG"
     rm -f "$SERVER_PID_FILE"
     cd "$PROJECT_ROOT"
     return 1
+}
+
+# 获取占用指定端口的进程 PID（兼容 lsof/ss/netstat/fuser，部分 NAS 可能无 lsof）
+get_port_pids() {
+    local port=$1
+    local pids=""
+    if command -v lsof >/dev/null 2>&1; then
+        pids=$(lsof -ti :$port 2>/dev/null)
+    fi
+    if [ -z "$pids" ] && command -v ss >/dev/null 2>&1; then
+        pids=$(ss -tlnp 2>/dev/null | grep ":$port " | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u)
+    fi
+    if [ -z "$pids" ] && command -v netstat >/dev/null 2>&1; then
+        pids=$(netstat -tlnp 2>/dev/null | grep ":$port " | awk '{split($7, a, "/"); print a[1]}' | grep -E '^[0-9]+$' | sort -u)
+    fi
+    echo "$pids"
 }
 
 # 递归终止进程及其所有子进程（类似 Windows taskkill /T）
@@ -138,6 +180,46 @@ kill_process_tree() {
         kill_process_tree "$child" "$sig"
     done
     kill -"$sig" "$pid" 2>/dev/null
+}
+
+# 获取属于本项目的 python run.py 进程 PID（通过 cwd 匹配，避免误杀其他项目）
+get_run_py_pids() {
+    local pids=""
+    local backend_dir="$PROJECT_ROOT/backend"
+    local real_backend
+    real_backend=$(readlink -f "$backend_dir" 2>/dev/null || realpath "$backend_dir" 2>/dev/null || echo "$backend_dir")
+    for pid in $(pgrep -f "python.*run\.py" 2>/dev/null); do
+        [ -z "$pid" ] && continue
+        [ ! -d "/proc/$pid" ] && continue
+        local cwd
+        cwd=$(readlink -f "/proc/$pid/cwd" 2>/dev/null) || cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null)
+        [ -z "$cwd" ] && continue
+        # 匹配 backend 目录或其子目录（兼容相对/绝对路径）
+        case "$cwd" in
+            "$real_backend"|"$real_backend"/*) pids="$pids $pid" ;;
+            "$backend_dir"|"$backend_dir"/*) pids="$pids $pid" ;;
+        esac
+    done
+    echo "$pids" | tr -s ' ' | xargs
+}
+
+# 按进程名终止本项目的 run.py（用于端口检测失败时的兜底清理）
+kill_run_py_by_name() {
+    local pids
+    pids=$(get_run_py_pids)
+    if [ -n "$pids" ]; then
+        echo -e "${YELLOW}检测到残留的 run.py 进程 (PID: $pids)，正在终止...${NC}"
+        for pid in $pids; do
+            [ -n "$pid" ] && kill_process_tree "$pid" TERM
+        done
+        sleep 2
+        pids=$(get_run_py_pids)
+        if [ -n "$pids" ]; then
+            for pid in $pids; do
+                [ -n "$pid" ] && kill_process_tree "$pid" 9
+            done
+        fi
+    fi
 }
 
 # 停止后端服务
@@ -163,22 +245,24 @@ stop_server() {
     fi
     # 2. 若端口仍被占用（可能 PID 文件过期），按端口终止进程树
     local port_pids
-    port_pids=$(lsof -ti :$SERVER_PORT 2>/dev/null)
+    port_pids=$(get_port_pids $SERVER_PORT)
     if [ -n "$port_pids" ]; then
         echo -e "${YELLOW}检测到端口 $SERVER_PORT 被占用，正在终止...${NC}"
         for ppid in $port_pids; do
             kill_process_tree "$ppid" TERM
         done
         sleep 2
-        port_pids=$(lsof -ti :$SERVER_PORT 2>/dev/null)
+        port_pids=$(get_port_pids $SERVER_PORT)
         if [ -n "$port_pids" ]; then
             for ppid in $port_pids; do
-                kill_process_tree "$ppid" 9
+                [ -n "$ppid" ] && kill_process_tree "$ppid" 9
             done
         fi
         echo -e "${GREEN}NAS AI 服务已停止${NC}"
         killed=1
     fi
+    # 3. 兜底：按进程名终止本项目的 run.py（处理孤儿进程或端口检测失败的情况）
+    kill_run_py_by_name
     if [ $killed -eq 0 ]; then
         echo -e "${YELLOW}NAS AI 服务未运行${NC}"
     fi
