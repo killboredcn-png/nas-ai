@@ -32,3 +32,6 @@ pytz>=2023.3
 # OpenAI (optional, for OpenAI SDK features)
 openai>=1.0.0
 
+# Feishu/Lark OpenAPI (for long connection)
+lark-oapi>=1.4.0
+

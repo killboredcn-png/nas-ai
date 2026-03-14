@@ -98,6 +98,12 @@
   color: #10a37f;
 }
 
+.chat-tool-badge {
+  font-size: 12px;
+  color: var(--text-tertiary, #8e8e93);
+  font-weight: normal;
+}
+
 .suggestion-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
