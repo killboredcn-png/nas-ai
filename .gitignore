@@ -93,6 +93,7 @@ logs/
 
 # Project root logs and PID files
 server.log
+server.log.latest
 server.pid
 *.pid
 
