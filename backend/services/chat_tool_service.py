@@ -245,10 +245,8 @@ def process_message_and_reply(
             db.session.add(ai_msg)
             session.updated_at = now_beijing()
             db.session.commit()
-            # 使用合并后的完整内容（含工具调用结果）发送给聊天工具，与前端展示一致
-            merged = get_session_messages(session.id)
-            assistant_msgs = [m for m in merged if m.get('role') == 'assistant']
-            reply_content = assistant_msgs[-1]['content'] if assistant_msgs else reply
+            # 聊天工具仅发送 AI 最终文本，不包含工具调用过程（前端仍可查看完整合并内容）
+            reply_content = reply
             logger.info('[聊天工具] 消息处理完成 tool_id=%s session_id=%s', tool_id, session.id)
             return True, reply_content, None
     except Exception as e:

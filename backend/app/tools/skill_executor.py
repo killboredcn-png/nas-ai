@@ -16,15 +16,36 @@ def get_skills_for_ai() -> List[Dict[str, Any]]:
     return [s.to_dict() for s in skills]
 
 
+def _is_skill_configured(skill) -> bool:
+    """
+    检查技能的关键参数是否已配置。
+    若 config_schema 有 required 字段，则 config 中必须包含所有 required 的 key 且值为非空。
+    无 required 或 required 为空时，视为已配置。
+    """
+    schema = skill.config_schema or {}
+    required = schema.get('required')
+    if not required:
+        return True
+    config = skill.config or {}
+    for key in required:
+        val = config.get(key)
+        if val is None or (isinstance(val, str) and not val.strip()):
+            return False
+    return True
+
+
 def build_skills_tools_schema() -> List[Dict[str, Any]]:
     """
     构建技能工具 schema 列表，传给 AI 的 tools 参数
     AI 只能看到技能，每个技能是一个工具
+    仅包含关键参数已配置的技能，未配置的技能不会传给 AI
     """
     skills = Skill.query.filter_by(is_active=True).order_by(Skill.sort_order, Skill.id).all()
     schema_list = []
 
     for skill in skills:
+        if not _is_skill_configured(skill):
+            continue
         tool_name = f"skill_{skill.slug}"
         schema_list.append({
             "type": "function",
