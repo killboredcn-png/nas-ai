@@ -23,21 +23,11 @@ chat_bp = Blueprint('chat', __name__)
 @chat_bp.route('/chat/sessions', methods=['GET'])
 @login_required
 def get_chat_sessions():
-    """获取前端聊天会话列表（排除聊天工具会话）"""
-    sessions = ChatSession.query.filter(
-        db.or_(ChatSession.source == 'chat', ChatSession.source.is_(None))
-    ).order_by(ChatSession.updated_at.desc()).all()
+    """获取所有会话列表（统一会话：前端、聊天工具、计划任务）"""
+    sessions = ChatSession.query.order_by(ChatSession.updated_at.desc()).all()
     
     return jsonify({
-        'sessions': [{
-            'id': s.id,
-            'model_id': s.model_id,
-            'model_name': s.model.name if s.model else None,
-            'title': s.title or f'会话 {s.id}',
-            'created_at': s.created_at.isoformat() if s.created_at else None,
-            'updated_at': s.updated_at.isoformat() if s.updated_at else None,
-            'message_count': s.messages.count()
-        } for s in sessions]
+        'sessions': [s.to_dict() for s in sessions]
     }), 200
 
 
@@ -134,11 +124,9 @@ def delete_session(session_id: int):
 @chat_bp.route('/chat/sessions', methods=['DELETE'])
 @login_required
 def delete_all_sessions():
-    """清空前端聊天历史会话（不含聊天工具会话）"""
+    """清空所有历史会话"""
     try:
-        ChatSession.query.filter(
-            db.or_(ChatSession.source == 'chat', ChatSession.source.is_(None))
-        ).delete(synchronize_session=False)
+        ChatSession.query.delete(synchronize_session=False)
         db.session.commit()
         
         return jsonify({'message': '已清空所有历史会话'}), 200

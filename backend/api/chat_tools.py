@@ -265,11 +265,9 @@ def test_feishu_stop():
 @chat_tools_bp.route('/chat-tools/sessions', methods=['GET'])
 @login_required
 def get_chat_tool_sessions():
-    """获取所有聊天工具会话列表（使用统一 ChatSession）"""
+    """获取所有会话列表（统一会话）"""
     from app.models.chat_session import ChatSession
-    sessions = ChatSession.query.filter_by(source='chat_tool').order_by(
-        ChatSession.updated_at.desc()
-    ).all()
+    sessions = ChatSession.query.order_by(ChatSession.updated_at.desc()).all()
     return jsonify({
         'success': True,
         'sessions': [s.to_dict() for s in sessions]
@@ -279,10 +277,10 @@ def get_chat_tool_sessions():
 @chat_tools_bp.route('/chat-tools/session/<int:session_id>', methods=['GET'])
 @login_required
 def get_chat_tool_session_messages(session_id):
-    """获取聊天工具会话的消息列表（使用统一 ChatMessage）"""
+    """获取会话的消息列表（使用统一 ChatMessage）"""
     from app.models.chat_session import ChatSession
     from services.chat_tool_service import get_session_messages
-    session = ChatSession.query.filter_by(id=session_id, source='chat_tool').first()
+    session = ChatSession.query.get(session_id)
     if not session:
         return jsonify({'success': False, 'error': '会话不存在'}), 404
     messages = get_session_messages(session_id)
@@ -296,9 +294,9 @@ def get_chat_tool_session_messages(session_id):
 @chat_tools_bp.route('/chat-tools/session/<int:session_id>', methods=['DELETE'])
 @login_required
 def delete_chat_tool_session(session_id):
-    """删除聊天工具会话"""
+    """删除会话"""
     from app.models.chat_session import ChatSession
-    session = ChatSession.query.filter_by(id=session_id, source='chat_tool').first()
+    session = ChatSession.query.get(session_id)
     if not session:
         return jsonify({'success': False, 'error': '会话不存在'}), 404
     try:
@@ -313,10 +311,10 @@ def delete_chat_tool_session(session_id):
 @chat_tools_bp.route('/chat-tools/sessions', methods=['DELETE'])
 @login_required
 def clear_all_chat_tool_sessions():
-    """清空所有聊天工具会话"""
+    """清空所有会话"""
     from app.models.chat_session import ChatSession
     try:
-        ChatSession.query.filter_by(source='chat_tool').delete()
+        ChatSession.query.delete(synchronize_session=False)
         db.session.commit()
         return jsonify({'success': True}), 200
     except Exception as e:

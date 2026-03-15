@@ -16,6 +16,7 @@ import AssistantMessageContent from '../../components/AssistantMessageContent'
 import { modelsAPI, chatAPI } from '../../api'
 import { wsService } from '../../utils/websocket'
 import ConnectionStatus from '../../components/ConnectionStatus'
+import { formatToolResultForDisplay } from '../../utils/toolDisplay'
 
 function Chat() {
   const location = useLocation()
@@ -70,7 +71,7 @@ function Chat() {
         setWsConnected(true)
       } catch (err) {
         console.error('WebSocket 连接失败:', err)
-        message.warning('实时连接失败，将使用普通模式')
+        message.warning('实时连接失败，请刷新页面重试')
       }
     }
 
@@ -346,7 +347,7 @@ function Chat() {
       }
 
       const displayContent = markdown || (() => {
-        const text = summary || (success ? JSON.stringify(result) : (result?.error || '执行失败'))
+        const text = summary || formatToolResultForDisplay(tool_name, result, success)
         return `> ${String(text).replace(/\n/g, '\n> ')}\n\n`
       })()
 
@@ -791,11 +792,7 @@ function Chat() {
                 <div className="message-content">
                   <div className="message-role">
                     {msg.role === 'user'
-                      ? (isChatToolSession
-                          ? (activeSession?.is_group_chat
-                              ? (msg.platform_user_name ? `群成员：${msg.platform_user_name}` : '群成员')
-                              : (activeSession?.platform_user_name || '用户'))
-                          : '你')
+                      ? (msg.platform_user_name || '你')
                       : activeModel?.name}
                   </div>
                   <div className="message-text">

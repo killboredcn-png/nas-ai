@@ -2,8 +2,19 @@ import { useState } from 'react'
 import { Collapse } from 'antd'
 import { CheckCircleOutlined, CloseCircleOutlined, LoadingOutlined, ToolOutlined, DownOutlined, UpOutlined } from '@ant-design/icons'
 import './ToolCallDisplay.css'
+import { getToolDisplayName as getDisplayName, formatToolResultForDisplay } from '../utils/toolDisplay'
 
 const { Panel } = Collapse
+
+const TOOL_NAMES = {
+  skill_file: '文件操作技能',
+  list_directory: '列举目录',
+  read_file: '读取文件',
+  write_file: '写入文件',
+  move_file: '移动文件',
+  create_file: '创建文件',
+  delete_file: '删除文件',
+}
 
 /**
  * 工具调用展示组件
@@ -16,18 +27,7 @@ const { Panel } = Collapse
  */
 function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result, error }) {
   const [isExpanded, setIsExpanded] = useState(false)
-  const getToolDisplayName = (name) => {
-    const toolNames = {
-      'skill_file': '文件操作技能',
-      'list_directory': '列举目录',
-      'read_file': '读取文件',
-      'write_file': '写入文件',
-      'move_file': '移动文件',
-      'create_file': '创建文件',
-      'delete_file': '删除文件',
-    }
-    return toolNames[name] || name
-  }
+  const getToolDisplayName = (name) => TOOL_NAMES[name] || getDisplayName(name) || name
 
   const getStatusIcon = () => {
     switch (status) {
@@ -42,21 +42,27 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
     }
   }
 
-  const formatResult = (data) => {
-    if (typeof data === 'string') {
-      return data
+  const formatResult = (data, success = true) => {
+    if (typeof data === 'string') return data
+    return formatToolResultForDisplay(toolName, data, success)
+  }
+
+  const formatArgValue = (value) => {
+    if (value == null) return ''
+    if (typeof value === 'string') return value.length > 50 ? value.slice(0, 50) + '...' : value
+    if (typeof value === 'object') {
+      const s = JSON.stringify(value)
+      return s.length > 50 ? s.slice(0, 50) + '...' : s
     }
-    return JSON.stringify(data, null, 2)
+    return String(value)
   }
 
   const formatArguments = (args) => {
-    if (!args || Object.keys(args).length === 0) {
-      return '无参数'
-    }
+    if (!args || Object.keys(args).length === 0) return '无参数'
     return Object.entries(args).map(([key, value]) => (
       <div key={key} className="tool-arg-item">
         <span className="tool-arg-key">{key}:</span>
-        <span className="tool-arg-value">{typeof value === 'object' ? JSON.stringify(value) : String(value)}</span>
+        <span className="tool-arg-value">{formatArgValue(value)}</span>
       </div>
     ))
   }
@@ -126,7 +132,7 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
             {status === 'completed' && result && (
               <div className="tool-call-section">
                 <div className="tool-call-section-title success">执行结果</div>
-                <pre className="tool-call-result">{formatResult(result)}</pre>
+                <div className="tool-call-result">{formatResult(result, true)}</div>
               </div>
             )}
 
