@@ -180,9 +180,12 @@ def _execute_tool(tool_name: str, arguments: Dict[str, Any]) -> Tuple[bool, Any]
         if not tool_func:
             logger.warning(f"工具 {tool_name} 没有关联的函数")
             return False, f"工具 '{tool_name}' 不可执行"
-        result = tool_func(**arguments)
-        logger.info(f"工具执行成功 - 工具：{tool_name}, 结果：{result}")
-        return True, result
+        raw = tool_func(**arguments)
+        # 工具若返回 (success, data) 元组，则直接透传，便于 result_to_string 正确解析
+        if isinstance(raw, tuple) and len(raw) == 2:
+            return raw[0], raw[1]
+        logger.info(f"工具执行成功 - 工具：{tool_name}, 结果：{raw}")
+        return True, raw
     except Exception as e:
         logger.error(f"工具执行失败 - 工具：{tool_name}, 错误：{str(e)}")
         return False, f"执行失败：{str(e)}"
