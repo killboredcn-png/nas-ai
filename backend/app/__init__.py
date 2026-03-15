@@ -20,6 +20,7 @@ from app.models.skill import Skill
 from app.models.tool import Tool
 from app.models.chat_tool import ChatTool
 from app.models.chat_tool_user import ChatToolUser
+from app.models.plan_task import PlanTask
 
 from utils.logger import info
 from utils.errors import handle_api_error, handle_exception
@@ -133,6 +134,66 @@ def create_app() -> Flask:
                 db.session.execute(text('DROP TABLE IF EXISTS chat_tool_messages'))
                 db.session.execute(text('DROP TABLE IF EXISTS chat_tool_sessions'))
                 db.session.commit()
+            # 迁移：plan_task 添加 cron_expression、run_once
+            if inspector.has_table('plan_task'):
+                pt_cols = [c['name'] for c in inspector.get_columns('plan_task')]
+                if 'cron_expression' not in pt_cols:
+                    db.session.execute(text('ALTER TABLE plan_task ADD COLUMN cron_expression VARCHAR(80)'))
+                    db.session.commit()
+                if 'run_once' not in pt_cols:
+                    db.session.execute(text('ALTER TABLE plan_task ADD COLUMN run_once BOOLEAN DEFAULT 0'))
+                    db.session.commit()
+
+            # 迁移：plan_task 的 scheduled_time 改为可空（SQLite 需重建表）
+            if inspector.has_table('plan_task') and 'sqlite' in str(db.engine.url):
+                try:
+                    pragma = db.session.execute(text('PRAGMA table_info(plan_task)')).fetchall()
+                    sched_notnull = next((row[3] for row in pragma if row[1] == 'scheduled_time'), 0)
+                except Exception:
+                    sched_notnull = 0
+                if sched_notnull:
+                    try:
+                        rows = db.session.execute(text(
+                            'SELECT id, task_type, cron_expression, run_once, message_content, is_active, '
+                            'created_at, updated_at, last_run_at, scheduled_time, days_of_week FROM plan_task'
+                        )).fetchall()
+                        db.session.execute(text('DROP TABLE plan_task'))
+                        db.session.commit()
+                        db.create_all()
+                        from app.models.plan_task import PlanTask
+                        for r in rows:
+                            t = PlanTask(
+                                id=r[0], task_type=r[1], cron_expression=r[2], run_once=bool(r[3]),
+                                message_content=r[4], is_active=bool(r[5]), created_at=r[6], updated_at=r[7],
+                                last_run_at=r[8], scheduled_time=r[9], days_of_week=r[10]
+                            )
+                            db.session.add(t)
+                        db.session.commit()
+                    except Exception as ex:
+                        db.session.rollback()
+                        info(f'plan_task 迁移 scheduled_time 可空失败: {ex}')
+
+            # 迁移：plan_task 移除 chat_tool_id（若存在）
+            if inspector.has_table('plan_task'):
+                pt_cols = [c['name'] for c in inspector.get_columns('plan_task')]
+                if 'chat_tool_id' in pt_cols:
+                    try:
+                        db.session.execute(text('ALTER TABLE plan_task DROP COLUMN chat_tool_id'))
+                        db.session.commit()
+                    except Exception:
+                        # SQLite 旧版本不支持 DROP COLUMN，通过重建表迁移
+                        rows = db.session.execute(text(
+                            'SELECT id, task_type, scheduled_time, days_of_week, message_content, is_active, created_at, updated_at, last_run_at FROM plan_task'
+                        )).fetchall()
+                        db.session.execute(text('DROP TABLE plan_task'))
+                        db.session.commit()
+                        db.create_all()
+                        from app.models.plan_task import PlanTask
+                        for r in rows:
+                            t = PlanTask(id=r[0], task_type=r[1], scheduled_time=r[2], days_of_week=r[3],
+                                         message_content=r[4], is_active=r[5], created_at=r[6], updated_at=r[7], last_run_at=r[8])
+                            db.session.add(t)
+                        db.session.commit()
         except Exception as e:
             import traceback
             traceback.print_exc()
@@ -190,9 +251,11 @@ def create_app() -> Flask:
     # 导入并注册工具管理蓝图
     from api.tools import tools_bp
     from api.chat_tools import chat_tools_bp
+    from api.plan_tasks import plan_tasks_bp
     from api.wechat_callback import wechat_callback_bp
     app.register_blueprint(tools_bp, url_prefix='/api')
     app.register_blueprint(chat_tools_bp, url_prefix='/api')
+    app.register_blueprint(plan_tasks_bp, url_prefix='/api')
     app.register_blueprint(wechat_callback_bp, url_prefix='/api')
     app.register_blueprint(upload_bp, url_prefix='/api')
 

@@ -182,6 +182,7 @@ def _reply_message(app_id: str, app_secret: str, message_id: str, content: str) 
     回复飞书消息，使用 interactive 类型支持 Markdown 渲染
     content 为 Markdown 文本，会包裹在 elements[].tag=markdown 结构中
     工具调用等 > 引用会先转为飞书支持的 - 列表格式
+    注意：回复会引用原消息，私聊时建议用 _send_message 避免引用
     """
     token = _get_token(app_id, app_secret)
     if not token:
@@ -203,6 +204,35 @@ def _reply_message(app_id: str, app_secret: str, message_id: str, content: str) 
         return resp.status_code == 200 and data.get('code') == 0
     except Exception as e:
         logger.warning(f'飞书回复消息失败: {e}')
+        return False
+
+
+def _send_message(app_id: str, app_secret: str, receive_id: str, content: str) -> bool:
+    """
+    向用户发送消息（不引用任何消息），私聊时使用此接口避免引用用户消息
+    使用 interactive 类型支持 Markdown 渲染，与 _reply_message 格式一致
+    """
+    token = _get_token(app_id, app_secret)
+    if not token:
+        return False
+    content = _convert_markdown_for_feishu(content or '')
+    url = f'{FEISHU_API_BASE}/im/v1/messages'
+    params = {'receive_id_type': 'open_id'}
+    headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
+    card_content = {
+        'elements': [{'tag': 'markdown', 'content': content}]
+    }
+    payload = {
+        'receive_id': receive_id,
+        'msg_type': 'interactive',
+        'content': json.dumps(card_content, ensure_ascii=False),
+    }
+    try:
+        resp = requests.post(url, params=params, headers=headers, json=payload, timeout=10)
+        data = resp.json()
+        return resp.status_code == 200 and data.get('code') == 0
+    except Exception as e:
+        logger.warning(f'飞书发送消息失败: {e}')
         return False
 
 
@@ -351,7 +381,11 @@ def _run_production_worker(tool_id: int, app_id: str, app_secret: str, sessions_
             s['received_message'] = {'message_id': msg_id, 'content': text, 'sender': sender}
             s['received_at'] = time.time()
             sessions_proxy[test_session_id] = s
-            ok = _reply_message(app_id, app_secret, msg_id, '测试成功')
+            # 私聊不引用用户消息，群聊用回复
+            if not is_group and open_id:
+                ok = _send_message(app_id, app_secret, open_id, '测试成功')
+            else:
+                ok = _reply_message(app_id, app_secret, msg_id, '测试成功')
             s = dict(sessions_proxy.get(test_session_id, {}))
             s['status'] = 'replied' if ok else 'reply_failed'
             s['reply_success'] = ok
@@ -366,7 +400,10 @@ def _run_production_worker(tool_id: int, app_id: str, app_secret: str, sessions_
             is_group = chat_type in ('group', 'topic_group')
             chat_key = chat_id if (is_group and chat_id) else (open_id or '')
             if open_id or (is_group and chat_id):
-                _reply_message(app_id, app_secret, msg_id, 'AI正在思考中，请稍候~')
+                if not is_group and open_id:
+                    _send_message(app_id, app_secret, open_id, 'AI正在思考中，请稍候~')
+                else:
+                    _reply_message(app_id, app_secret, msg_id, 'AI正在思考中，请稍候~')
                 message_content = _strip_at_mentions(text or '') if is_group else (text or '')
                 def _do_process_with_lock():
                     lock = _get_chat_lock(tool_id, chat_key)
@@ -382,13 +419,19 @@ def _run_production_worker(tool_id: int, app_id: str, app_secret: str, sessions_
                             platform_chat_id=chat_id,
                         )
                         if success and reply_content:
-                            ok = _reply_message(app_id, app_secret, msg_id, reply_content)
+                            if not is_group and open_id:
+                                ok = _send_message(app_id, app_secret, open_id, reply_content)
+                            else:
+                                ok = _reply_message(app_id, app_secret, msg_id, reply_content)
                             logger.info('[聊天工具] 飞书 AI 回复 %s message_id=%s', '成功' if ok else '失败', msg_id)
                         elif err == '消息已处理过':
                             pass
                         elif err:
                             err_msg = err or 'AI 处理失败'
-                            _reply_message(app_id, app_secret, msg_id, f'抱歉，处理失败：{err_msg}')
+                            if not is_group and open_id:
+                                _send_message(app_id, app_secret, open_id, f'抱歉，处理失败：{err_msg}')
+                            else:
+                                _reply_message(app_id, app_secret, msg_id, f'抱歉，处理失败：{err_msg}')
                             logger.warning('[聊天工具] 飞书 AI 处理失败: %s', err_msg)
 
                 threading.Thread(target=_do_process_with_lock, daemon=True).start()
@@ -434,6 +477,7 @@ def _run_test_only_worker(session_id: str, tool_id: int, app_id: str, app_secret
         if is_group and not _is_bot_mentioned_in_group(info, app_id, app_secret):
             logger.debug('[聊天工具] 跳过群聊非 @ 消息(测试) session=%s', session_id[:8])
             return
+        open_id = sender.get('open_id') or sender.get('openId') or sender.get('user_id') or sender.get('userId')
         for uid, uid_type in _get_sender_ids(sender):
             user_name = _get_user_info(app_id, app_secret, uid, uid_type)
             if user_name:
@@ -441,7 +485,6 @@ def _run_test_only_worker(session_id: str, tool_id: int, app_id: str, app_secret
                 break
         if not sender.get('name'):
             logger.info('[聊天工具] 未获取到用户名称(测试) sender=%s (可能缺少通讯录权限)', sender)
-        open_id = sender.get('open_id') or sender.get('openId') or sender.get('user_id') or sender.get('userId')
         platform_user_name = sender.get('name')
         if open_id:
             _save_chat_tool_user(tool_id, open_id, platform_user_name, 'feishu')
@@ -450,7 +493,11 @@ def _run_test_only_worker(session_id: str, tool_id: int, app_id: str, app_secret
         s['received_message'] = {'message_id': msg_id, 'content': text, 'sender': sender}
         s['received_at'] = time.time()
         sessions_proxy[session_id] = s
-        ok = _reply_message(app_id, app_secret, msg_id, '测试成功')
+        # 私聊不引用用户消息，群聊用回复
+        if not is_group and open_id:
+            ok = _send_message(app_id, app_secret, open_id, '测试成功')
+        else:
+            ok = _reply_message(app_id, app_secret, msg_id, '测试成功')
         s = dict(sessions_proxy.get(session_id, {}))
         s['status'] = 'replied' if ok else 'reply_failed'
         s['reply_success'] = ok

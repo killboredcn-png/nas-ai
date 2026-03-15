@@ -188,6 +188,83 @@ def _execute_tool(tool_name: str, arguments: Dict[str, Any]) -> Tuple[bool, Any]
         return False, f"执行失败：{str(e)}"
 
 
+SESSION_TITLE_MSG_THRESHOLD = 5
+SESSION_TITLE_MAX_LEN = 10
+
+
+def _maybe_update_session_title(session_id: int, model_id: int) -> None:
+    """
+    当会话消息数达到 5 条以上时，调用 AI 生成标题并更新。
+    该请求和 AI 回复不保存到数据库，不作为历史传给 AI，不在前端渲染。
+    """
+    try:
+        session = ChatSession.query.get(session_id)
+        if not session:
+            return
+        count = ChatMessage.query.filter_by(session_id=session_id).count()
+        # 仅在消息数刚好达到 5 条时触发一次，之后不再调用
+        if count != SESSION_TITLE_MSG_THRESHOLD:
+            return
+        model = AIModel.query.get(model_id)
+        if not model:
+            return
+        # 获取对话历史（排除工具调用类 content，仅用于标题生成上下文）
+        msgs = ChatMessage.query.filter_by(session_id=session_id).order_by(
+            ChatMessage.created_at.asc()
+        ).limit(20).all()
+        history_for_title = []
+        for m in msgs:
+            if m.role not in ('user', 'assistant'):
+                continue
+            c = (m.content or '').strip()
+            if not c:
+                continue
+            if _is_tool_call_content(c):
+                continue
+            history_for_title.append({'role': m.role, 'content': c[:500]})
+        if not history_for_title:
+            return
+        sys_prompt = "你是助手。根据对话内容生成简洁标题，不超过10个字。只回复标题，不要标点、不要解释。"
+        messages = [
+            {'role': 'system', 'content': sys_prompt},
+            *[{'role': m['role'], 'content': m['content']} for m in history_for_title],
+            {'role': 'user', 'content': '请为以上对话设置一个标题，不超过10个字，直接回复标题即可。'},
+        ]
+        api_base = model.api_base
+        headers = {
+            'Content-Type': 'application/json',
+            'Authorization': f'Bearer {model.api_key}',
+        }
+        payload = {
+            'model': model.name,
+            'messages': messages,
+            'max_tokens': 50,
+            'temperature': 0.3,
+            'stream': False,
+        }
+        resp = post_with_retry(
+            f'{api_base}/chat/completions',
+            headers=headers,
+            json=payload,
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            return
+        result = resp.json()
+        content = (result.get('choices', [{}])[0].get('message', {}).get('content') or '').strip()
+        if not content:
+            return
+        title = content.replace('"', '').replace('「', '').replace('」', '').strip()[:SESSION_TITLE_MAX_LEN]
+        if title:
+            session.title = title
+            from utils.datetime_utils import now_beijing
+            session.updated_at = now_beijing()
+            db.session.commit()
+            logger.info(f"会话标题已更新 - session_id={session_id}, title={title}")
+    except Exception as e:
+        logger.warning(f"更新会话标题失败 session_id={session_id}: {e}")
+
+
 def _get_conversation_history(
     session_id: int,
     limit: int = 20
@@ -803,8 +880,8 @@ def chat_stream_advanced(
         # 创建或获取会话
         chat_session: Optional[ChatSession] = None
         if not session_id:
-            # 使用用户消息的前 50 个字作为初始标题
-            initial_title = message[:50] if message else None
+            # 使用用户消息的前 10 个字作为初始标题
+            initial_title = message[:10] if message else None
             chat_session = ChatSession(model_id=model_id, title=initial_title)
             db.session.add(chat_session)
             db.session.commit()
@@ -1276,11 +1353,12 @@ def chat_stream_advanced(
         if chat_session:
             from utils.datetime_utils import now_beijing
             chat_session.updated_at = now_beijing()
-            # 如果还没有标题（这种情况不应该发生，但为了安全保留）
+            # 如果还没有标题，使用用户消息前 10 字
             if not chat_session.title and message:
-                # 使用用户消息生成标题（前 50 个字）
-                chat_session.title = message[:50]
+                chat_session.title = message[:10]
             db.session.commit()
+            # 消息数达到 5 条以上时，由 AI 生成标题（不保存到消息表）
+            _maybe_update_session_title(session_id, model_id)
         
         # 发送完整响应事件
         yield {

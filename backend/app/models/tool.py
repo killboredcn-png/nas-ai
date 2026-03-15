@@ -53,6 +53,29 @@ class Tool(db.Model):
         """初始化系统工具"""
         system_tools = [
             {
+                'name': 'chat_tool_list',
+                'description': '查询所有聊天工具列表，返回工具名称、平台、是否启用等信息',
+                'category': 'chat_tool',
+                'tool_type': 'general',
+                'parameters': {'type': 'object', 'properties': {}, 'required': []}
+            },
+            {
+                'name': 'send_chat_tool_message',
+                'description': '向用户发送消息',
+                'category': 'chat_tool',
+                'tool_type': 'chat',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'message': {
+                            'type': 'string',
+                            'description': '要发送给用户的消息内容',
+                        },
+                    },
+                    'required': ['message'],
+                }
+            },
+            {
                 'name': 'list_directory',
                 'description': '列举指定目录下的文件和子目录，返回名称、类型（文件/目录）、大小等信息',
                 'category': 'file',
@@ -414,6 +437,60 @@ class Tool(db.Model):
                     'required': []
                 }
             },
+            {
+                'name': 'plan_task_list',
+                'description': '查询所有计划任务（含任务类型、cron、消息内容、是否启用）',
+                'category': 'plan_task',
+                'tool_type': 'general',
+                'parameters': {'type': 'object', 'properties': {}, 'required': []}
+            },
+            {
+                'name': 'plan_task_add',
+                'description': '新增计划任务。task_type: message=向AI发送，notify_user=向用户发送。cron_expression 为 5 段 cron',
+                'category': 'plan_task',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'task_type': {'type': 'string', 'description': '任务类型：message=向AI发送，notify_user=向用户发送', 'enum': ['message', 'notify_user']},
+                        'message_content': {'type': 'string', 'description': '消息内容'},
+                        'cron_expression': {'type': 'string', 'description': 'cron 表达式，5 段：分 时 日 月 周，如 0 9 * * * 每天 9:00'},
+                        'run_once': {'type': 'boolean', 'description': '是否仅执行一次'}
+                    },
+                    'required': ['message_content', 'cron_expression']
+                }
+            },
+            {
+                'name': 'plan_task_update',
+                'description': '更新计划任务，可修改 task_type、message_content、cron_expression、run_once、is_active',
+                'category': 'plan_task',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'task_id': {'type': 'integer', 'description': '计划任务 ID'},
+                        'task_type': {'type': 'string', 'description': '任务类型', 'enum': ['message', 'notify_user']},
+                        'message_content': {'type': 'string', 'description': '消息内容'},
+                        'cron_expression': {'type': 'string', 'description': 'cron 表达式'},
+                        'run_once': {'type': 'boolean', 'description': '是否仅执行一次'},
+                        'is_active': {'type': 'boolean', 'description': '是否启用'}
+                    },
+                    'required': ['task_id']
+                }
+            },
+            {
+                'name': 'plan_task_delete',
+                'description': '删除计划任务',
+                'category': 'plan_task',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'task_id': {'type': 'integer', 'description': '计划任务 ID'}
+                    },
+                    'required': ['task_id']
+                }
+            },
         ]
 
         # 检查表是否存在
@@ -423,11 +500,12 @@ class Tool(db.Model):
             # 表不存在，直接返回
             return
 
-        # 删除已废弃的时间工具
-        get_current_time_tool = cls.query.filter_by(name='get_current_time').first()
-        if get_current_time_tool:
-            db.session.delete(get_current_time_tool)
-            db.session.commit()
+        # 删除已废弃的工具
+        for name in ('get_current_time', 'plan_task_chat_tools'):
+            t = cls.query.filter_by(name=name).first()
+            if t:
+                db.session.delete(t)
+        db.session.commit()
 
         for tool_data in system_tools:
             existing = cls.query.filter_by(name=tool_data['name']).first()

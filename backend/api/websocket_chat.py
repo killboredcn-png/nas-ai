@@ -101,15 +101,20 @@ def _handle_chat_message(data: Dict[str, Any]):
     chat_session: Optional[ChatSession] = None
 
     try:
-        # 创建或获取会话
+        # 创建或获取会话（统一逻辑：跨天+1小时新建，否则用最新会话）
         if not session_id:
-            # 使用用户消息的前 50 个字作为初始标题
-            initial_title = message[:50] if message else None
-            chat_session = ChatSession(model_id=model_id, title=initial_title)
-            db.session.add(chat_session)
-            db.session.commit()
+            from services.unified_session_service import get_or_create_unified_session, NEW_SESSION_KEYWORD
+            chat_session, err = get_or_create_unified_session(
+                model_id=model_id,
+                user_message=message,
+                trigger_new_session=(message or '').strip() == NEW_SESSION_KEYWORD,
+                initial_title=(message[:10] if message else None) or '会话',
+            )
+            if err or not chat_session:
+                emit('error', {'message': err or '无法获取会话'})
+                return
             session_id = chat_session.id
-            logger.info(f"创建新会话：{session_id}, 初始标题：{initial_title}")
+            logger.info(f"获取/创建统一会话：{session_id}")
         else:
             chat_session = ChatSession.query.get(session_id)
             if not chat_session:
@@ -627,11 +632,13 @@ def _handle_tool_result(data: Dict[str, Any]):
                     if chat_session:
                         from utils.datetime_utils import now_beijing
                         chat_session.updated_at = now_beijing()
-                        # 如果还没有标题（这种情况不应该发生，但为了安全保留）
+                        # 如果还没有标题，使用用户消息前 10 字
                         if not chat_session.title and message:
-                            # 使用用户消息生成标题（前 50 个字）
-                            chat_session.title = message[:50]
+                            chat_session.title = message[:10]
                     db.session.commit()
+                    # 消息数达到 5 条以上时，由 AI 生成标题（不保存到消息表）
+                    from services.chat_service import _maybe_update_session_title
+                    _maybe_update_session_title(session_id, model_id)
 
                     logger.info(f"AI 响应已保存 - 会话：{session_id}, 消息 ID: {ai_msg.id}")
 

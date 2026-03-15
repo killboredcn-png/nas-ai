@@ -16,9 +16,10 @@ tools_bp = Blueprint('tools', __name__)
 def get_skills():
     """
     获取所有技能列表（含下属工具、配置 schema 和当前配置）
+    管理页面需要看到全部技能（含停用），用于启用/停用开关
     """
-    skills = Skill.query.filter_by(is_active=True).order_by(Skill.sort_order, Skill.id).all()
-    skills_data = [s.to_dict() for s in skills]
+    skills = Skill.query.order_by(Skill.sort_order, Skill.id).all()
+    skills_data = [s.to_dict(all_tools=True) for s in skills]
     return jsonify({
         'success': True,
         'data': skills_data
@@ -48,7 +49,7 @@ def update_skill(skill_id):
     try:
         from app.models.base import db
         db.session.commit()
-        return jsonify({'success': True, 'data': skill.to_dict()}), 200
+        return jsonify({'success': True, 'data': skill.to_dict(all_tools=True)}), 200
     except Exception as e:
         from app.models.base import db
         db.session.rollback()
@@ -67,3 +68,27 @@ def get_tools():
         'success': True,
         'data': tools_data
     }), 200
+
+
+@tools_bp.route('/tools/<int:tool_id>', methods=['PUT'])
+@login_required
+def update_tool(tool_id):
+    """
+    更新工具（含 is_active 启用开关）
+    """
+    tool = Tool.query.get(tool_id)
+    if not tool:
+        return jsonify({'success': False, 'error': '工具不存在'}), 404
+
+    data = request.get_json() or {}
+    if 'is_active' in data:
+        tool.is_active = data['is_active']
+
+    try:
+        from app.models.base import db
+        db.session.commit()
+        return jsonify({'success': True, 'data': tool.to_dict()}), 200
+    except Exception as e:
+        from app.models.base import db
+        db.session.rollback()
+        return jsonify({'success': False, 'error': str(e)}), 500

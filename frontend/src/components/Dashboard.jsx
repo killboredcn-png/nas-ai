@@ -165,16 +165,9 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
 
   const fetchSessions = async () => {
     try {
-      const [chatData, toolData] = await Promise.all([
-        chatAPI.getSessions(),
-        chatToolsAPI.getSessions()
-      ])
-      const chatSessions = (chatData.sessions || []).map(s => ({ ...s, source: 'chat' }))
-      const toolSessions = (toolData.sessions || []).map(s => ({ ...s, source: 'chat_tool' }))
-      const merged = [...chatSessions, ...toolSessions].sort(
-        (a, b) => new Date(b.updated_at || 0) - new Date(a.updated_at || 0)
-      )
-      setSessions(merged)
+      const chatData = await chatAPI.getSessions()
+      const list = (chatData.sessions || []).map(s => ({ ...s, source: s.source || 'chat' }))
+      setSessions(list)
     } catch (err) {
       console.error('获取会话列表失败:', err)
     }

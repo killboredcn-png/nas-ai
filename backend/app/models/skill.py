@@ -49,9 +49,15 @@ class Skill(db.Model):
         foreign_keys='Tool.skill_id'
     )
 
-    def to_dict(self):
-        """转换为字典"""
+    def to_dict(self, all_tools=False):
+        """
+        转换为字典
+        all_tools: 管理页面用 True 返回全部工具（含停用）；AI 用 False 仅返回启用的工具
+        """
         from app.models.tool import Tool
+        tools_query = self.tools.order_by(Tool.name)
+        if not all_tools:
+            tools_query = tools_query.filter_by(is_active=True)
         return {
             'id': self.id,
             'name': self.name,
@@ -61,7 +67,7 @@ class Skill(db.Model):
             'config': self.config,
             'is_active': self.is_active,
             'sort_order': self.sort_order,
-            'tools': [t.to_dict() for t in self.tools.filter_by(is_active=True).order_by(Tool.name).all()],
+            'tools': [t.to_dict() for t in tools_query.all()],
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None
         }
@@ -127,6 +133,18 @@ class Skill(db.Model):
                     },
                     'required': ['api_key']
                 }
+            },
+            {
+                'name': '聊天工具',
+                'slug': 'chat_tool',
+                'description': '使用聊天工具跟用户交互',
+                'sort_order': 1,
+            },
+            {
+                'name': '计划任务',
+                'slug': 'plan_task',
+                'description': '管理计划任务：支持向 AI 发送消息或向用户发送消息。可新增、更新、删除、查询计划任务',
+                'sort_order': 6,
             },
             {
                 'name': 'MoviePilot',
@@ -198,4 +216,12 @@ class Skill(db.Model):
         if moviepilot_skill:
             for name in ['moviepilot_subscribe_list', 'moviepilot_subscribe_search', 'moviepilot_subscribe_detail', 'moviepilot_subscribe_popular', 'moviepilot_subscribe_add', 'moviepilot_subscribe_refresh']:
                 Tool.query.filter_by(name=name).update({'skill_id': moviepilot_skill.id})
+        chat_tool_skill = cls.query.filter_by(name='聊天工具').first()
+        if chat_tool_skill:
+            for name in ['chat_tool_list', 'send_chat_tool_message']:
+                Tool.query.filter_by(name=name).update({'skill_id': chat_tool_skill.id})
+        plan_task_skill = cls.query.filter_by(name='计划任务').first()
+        if plan_task_skill:
+            for name in ['plan_task_list', 'plan_task_add', 'plan_task_update', 'plan_task_delete']:
+                Tool.query.filter_by(name=name).update({'skill_id': plan_task_skill.id})
         db.session.commit()

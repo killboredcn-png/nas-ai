@@ -35,3 +35,7 @@ openai>=1.0.0
 # Feishu/Lark OpenAPI (for long connection)
 lark-oapi>=1.4.0
 
+# 计划任务调度
+APScheduler>=3.10.0
+croniter>=2.0.0
+
