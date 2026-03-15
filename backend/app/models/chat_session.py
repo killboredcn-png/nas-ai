@@ -23,7 +23,7 @@ class ChatSession(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     model_id = db.Column(db.Integer, db.ForeignKey('ai_models.id'), nullable=False)
     title = db.Column(db.String(200), nullable=True)
-    source = db.Column(db.String(20), default='chat', nullable=False, comment='chat=前端, chat_tool=聊天工具')
+    source = db.Column(db.String(20), default='chat', nullable=False, comment='chat=前端, chat_tool=聊天工具, plan_task=计划任务')
     chat_tool_id = db.Column(db.Integer, db.ForeignKey('chat_tool.id'), nullable=True, comment='聊天工具ID，仅 source=chat_tool 时')
     chat_tool_user_id = db.Column(db.Integer, db.ForeignKey('chat_tool_user.id'), nullable=True, comment='平台用户ID，私聊时；群聊时为空')
     platform_chat_id = db.Column(db.String(128), nullable=True, comment='平台会话ID，群聊时为 chat_id；私聊时为空')
@@ -65,6 +65,11 @@ class ChatSession(db.Model):
                 self.chat_tool_user.platform_user_name if self.chat_tool_user else None
             )
             d['is_group_chat'] = bool(self.platform_chat_id)
+        elif self.source == 'plan_task':
+            d['source'] = 'plan_task'
+            d['chat_tool_id'] = self.chat_tool_id
+            d['chat_tool_name'] = self.chat_tool.name if self.chat_tool else None
+            d['platform_user_name'] = '计划任务'
         else:
             d['source'] = 'chat'
         d['message_count'] = self.messages.count()

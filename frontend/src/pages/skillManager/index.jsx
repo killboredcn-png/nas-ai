@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Modal, Button, Input, message, Tooltip } from 'antd';
+import { Modal, Button, Input, message, Tooltip, Switch } from 'antd';
 import { LeftOutlined, RightOutlined, CloseOutlined, SettingOutlined, QuestionCircleOutlined } from '@ant-design/icons';
 import './SkillManager.css';
-import { getSkills, skillsAPI } from '../../api';
+import { getSkills, skillsAPI, toolsAPI } from '../../api';
 
 const SkillManager = () => {
   const [skills, setSkills] = useState([]);
@@ -107,6 +107,45 @@ const SkillManager = () => {
     }
   };
 
+  const handleSkillToggle = async (skill, checked, e) => {
+    e?.stopPropagation?.();
+    try {
+      const res = await skillsAPI.update(skill.id, { is_active: checked });
+      if (res.success) {
+        message.success(checked ? '技能已启用' : '技能已停用');
+        setSkills((prev) => prev.map((s) => (s.id === res.data.id ? res.data : s)));
+        if (selectedSkill?.id === skill.id) setSelectedSkill(res.data);
+      }
+    } catch (err) {
+      message.error(err.message || '操作失败');
+    }
+  };
+
+  const handleToolToggle = async (tool, checked, e) => {
+    e?.stopPropagation?.();
+    try {
+      const res = await toolsAPI.update(tool.id, { is_active: checked });
+      if (res.success) {
+        message.success(checked ? '工具已启用' : '工具已停用');
+        const updatedTool = res.data;
+        setSelectedSkill((prev) => {
+          if (!prev) return prev;
+          const tools = prev.tools.map((t) => (t.id === updatedTool.id ? updatedTool : t));
+          return { ...prev, tools };
+        });
+        setSkills((prev) =>
+          prev.map((s) =>
+            s.id === selectedSkill?.id
+              ? { ...s, tools: s.tools.map((t) => (t.id === updatedTool.id ? updatedTool : t)) }
+              : s
+          )
+        );
+      }
+    } catch (err) {
+      message.error(err.message || '操作失败');
+    }
+  };
+
   const updateConfigField = (key, value) => {
     setConfigForm((prev) => ({ ...prev, [key]: value }));
   };
@@ -201,7 +240,7 @@ const SkillManager = () => {
         {skills.map((skill) => (
           <div
             key={skill.id}
-            className="book-card"
+            className={`book-card ${!skill.is_active ? 'book-card-disabled' : ''}`}
             onClick={() => openBook(skill)}
           >
             <div className="book-spine"></div>
@@ -209,6 +248,10 @@ const SkillManager = () => {
               <h3 className="book-title">{skill.name}</h3>
               <p className="book-desc">{skill.description}</p>
               <div className="book-badges">
+                <span
+                  className={`book-status-dot ${skill.is_active ? 'book-status-dot-active' : 'book-status-dot-inactive'}`}
+                  title={skill.is_active ? '已启用' : '已停用'}
+                />
                 <span className="book-badge">{skill.tools?.length || 0} 个工具</span>
                 {(skill.config_schema?.properties || (skill.slug && knownConfigSchemas[skill.slug])) && (
                   <span className="book-badge book-badge-config" title="可配置参数">⚙</span>
@@ -231,7 +274,15 @@ const SkillManager = () => {
       >
         <div className="book-modal-inner">
           <div className="book-modal-header">
-            <h2 className="book-modal-title">{selectedSkill?.name}</h2>
+            <div className="book-modal-title-row">
+              <h2 className="book-modal-title">{selectedSkill?.name}</h2>
+              <span className="book-modal-header-label">启用</span>
+              <Switch
+                size="small"
+                checked={selectedSkill?.is_active}
+                onChange={(checked) => handleSkillToggle(selectedSkill, checked)}
+              />
+            </div>
             <div className="book-modal-header-actions">
               {hasConfigSchema && (
                 <Button
@@ -305,8 +356,8 @@ const SkillManager = () => {
                       <ul className="book-tool-directory">
                         {selectedSkill.tools.map((tool, idx) => (
                           <li
-                            key={tool.name}
-                            className="book-tool-directory-item"
+                            key={tool.id || tool.name}
+                            className={`book-tool-directory-item ${!tool.is_active ? 'book-tool-directory-item-disabled' : ''}`}
                             onClick={() => goToToolPage(idx)}
                           >
                             <span className="book-tool-directory-num">{idx + 1}</span>
@@ -316,6 +367,13 @@ const SkillManager = () => {
                                 <span className="book-tool-directory-desc">{tool.description}</span>
                               )}
                             </div>
+                            <Switch
+                              size="small"
+                              checked={tool.is_active}
+                              onChange={(checked, e) => handleToolToggle(tool, checked, e)}
+                              onClick={(e) => e.stopPropagation()}
+                              title={tool.is_active ? '启用' : '停用'}
+                            />
                             <RightOutlined className="book-tool-directory-arrow" />
                           </li>
                         ))}

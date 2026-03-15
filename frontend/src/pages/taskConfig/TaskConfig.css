@@ -1,0 +1,141 @@
+.task-config-container {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 24px;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.task-config-header {
+  margin-bottom: 24px;
+}
+
+.task-config-header .task-config-title {
+  font-size: 24px;
+  font-weight: 600;
+  margin: 0 0 8px 0;
+}
+
+.task-config-header .task-config-subtitle {
+  color: var(--text-secondary, #666);
+  font-size: 14px;
+  margin: 0 0 16px 0;
+}
+
+.task-config-hint {
+  color: var(--text-secondary, #999);
+  font-size: 13px;
+  margin-top: 8px;
+}
+
+.task-config-loading {
+  text-align: center;
+  padding: 48px;
+  color: var(--text-secondary, #666);
+}
+
+.task-config-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 80px 24px;
+  text-align: center;
+  color: var(--text-secondary, #666);
+}
+
+.task-config-empty-icon {
+  font-size: 64px;
+  margin-bottom: 16px;
+  opacity: 0.5;
+}
+
+.task-config-empty p {
+  margin: 0 0 8px 0;
+  font-size: 16px;
+}
+
+.task-config-empty-desc {
+  font-size: 14px !important;
+  opacity: 0.8;
+}
+
+.task-config-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.task-config-card {
+  border-radius: 8px;
+}
+
+.task-config-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.task-config-card-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.task-config-card-type {
+  font-size: 12px;
+  color: var(--color-primary, #1677ff);
+  background: rgba(22, 119, 255, 0.08);
+  padding: 2px 8px;
+  border-radius: 4px;
+  margin-right: 4px;
+}
+
+.task-config-card-time {
+  font-weight: 600;
+  font-size: 16px;
+}
+
+.task-config-card-repeat {
+  font-size: 13px;
+  color: var(--text-secondary, #666);
+}
+
+.task-config-card-once {
+  font-size: 12px;
+  color: var(--color-primary, #1677ff);
+  background: rgba(22, 119, 255, 0.08);
+  padding: 2px 8px;
+  border-radius: 4px;
+}
+
+.task-config-card-tool {
+  font-size: 13px;
+  color: var(--text-secondary, #666);
+}
+
+.task-config-card-disabled {
+  font-size: 12px;
+  color: var(--text-secondary, #999);
+}
+
+.task-config-card-actions {
+  display: flex;
+  gap: 4px;
+}
+
+.task-config-card-content {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--text-secondary, #555);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.task-config-card-footer {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-secondary, #999);
+}

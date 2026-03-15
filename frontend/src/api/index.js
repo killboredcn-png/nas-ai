@@ -218,6 +218,11 @@ export const skillsAPI = {
  */
 export const toolsAPI = {
   getAll: () => request(`${API_BASE}/tools`),
+  update: (id, data) =>
+    request(`${API_BASE}/tools/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
 }
 
 /**
@@ -349,6 +354,27 @@ export const chatToolsAPI = {
     request(`${API_BASE}/chat-tools/${toolId}/users/${userId}`, {
       method: 'DELETE',
     }),
+}
+
+/**
+ * 计划任务 API
+ */
+export const planTasksAPI = {
+  getAll: () => request(`${API_BASE}/plan-tasks`),
+  create: (data) =>
+    request(`${API_BASE}/plan-tasks`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  update: (id, data) =>
+    request(`${API_BASE}/plan-tasks/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  delete: (id) =>
+    request(`${API_BASE}/plan-tasks/${id}`, { method: 'DELETE' }),
+  run: (id) =>
+    request(`${API_BASE}/plan-tasks/${id}/run`, { method: 'POST' }),
 }
 
 export const getSkills = skillsAPI.getAll
