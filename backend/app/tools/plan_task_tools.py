@@ -14,8 +14,22 @@ from app.models.base import db
 TYPE_LABELS = {TASK_TYPE_MESSAGE: '向AI', TASK_TYPE_NOTIFY_USER: '向用户'}
 
 
+def _cron_to_readable(cron: str) -> str:
+    """将 cron（分 时 日 月 周）转为可读时间描述"""
+    if not cron:
+        return ''
+    parts = (cron or '').strip().split()
+    if len(parts) >= 2:
+        try:
+            minute, hour = int(parts[0]), int(parts[1])
+            return f'每天 {hour:02d}:{minute:02d}'
+        except (ValueError, IndexError):
+            pass
+    return cron
+
+
 def _result_to_string(result, success):
-    """将工具结果转为简略可读字符串"""
+    """将工具结果转为人类可读的简略展示"""
     if not success:
         return str(result.get('error', result)) if isinstance(result, dict) else str(result)
     if isinstance(result, dict):
@@ -24,16 +38,22 @@ def _result_to_string(result, success):
             if not tasks:
                 return '当前没有计划任务'
             items = [f"[{t.get('id')}] {TYPE_LABELS.get(t.get('task_type'), t.get('task_type', ''))} {t.get('cron_expression')}" for t in tasks[:8]]
-            return f"共 {len(tasks)} 个：{'；'.join(items)}{'...' if len(tasks) > 8 else ''}"
+            return f"共 {len(tasks)} 个计划任务：{'；'.join(items)}{'...' if len(tasks) > 8 else ''}"
         if 'task' in result:
             t = result['task']
+            msg = (t.get('message_content') or '')[:30]
+            if msg and len(str(t.get('message_content', ''))) > 30:
+                msg += '…'
             tt = TYPE_LABELS.get(t.get('task_type'), t.get('task_type', ''))
-            return f"已添加 id={t.get('id')}，{tt}，{t.get('cron_expression')}"
+            time_desc = _cron_to_readable(t.get('cron_expression') or '')
+            if msg:
+                return f"新增了计划任务：{msg}（{tt}，{time_desc or t.get('cron_expression')}）"
+            return f"新增了计划任务 id={t.get('id')}，{tt}，{time_desc or t.get('cron_expression')}"
         if 'deleted' in result:
-            return f"已删除 id={result.get('deleted')}"
+            return f"已删除计划任务 id={result.get('deleted')}"
         if 'updated' in result:
             t = result.get('task', {})
-            return f"已更新 id={t.get('id')}"
+            return f"已更新计划任务 id={result.get('updated') or t.get('id')}"
     return str(result)
 
 

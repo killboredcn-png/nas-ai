@@ -47,33 +47,39 @@ export function formatToolResultForDisplay(toolName, result, success) {
     return `成功 ${sent} 人，失败 ${failed} 人`
   }
 
-  // plan_task_list
-  if (toolName === 'plan_task_list' && result.tasks) {
+  // plan_task_list（含 skill_plan_task 查询时的兜底）
+  if ((toolName === 'plan_task_list' || toolName === 'skill_plan_task') && result.tasks) {
     const n = result.tasks.length
     if (n === 0) return '当前没有计划任务'
     const typeLabels = { message: '向AI', notify_user: '向用户' }
     const items = result.tasks.slice(0, 5).map(t =>
       `[${t.id}] ${typeLabels[t.task_type] || t.task_type} ${t.cron_expression || ''}`
     )
-    return `共 ${n} 个：${items.join('；')}${n > 5 ? '...' : ''}`
+    return `共 ${n} 个计划任务：${items.join('；')}${n > 5 ? '...' : ''}`
   }
 
-  // plan_task_add
-  if (toolName === 'plan_task_add' && result.task) {
+  // plan_task_delete（先判断，避免与 update/add 混淆）
+  if ((toolName === 'plan_task_delete' || toolName === 'skill_plan_task') && result.deleted !== undefined) {
+    return `已删除计划任务 id=${result.deleted}`
+  }
+
+  // plan_task_update（有 updated 时优先视为更新）
+  if ((toolName === 'plan_task_update' || toolName === 'skill_plan_task') && result.updated !== undefined) {
+    return `已更新计划任务 id=${result.updated}`
+  }
+
+  // plan_task_add（含 skill_plan_task 执行 plan_task_add 时的兜底）
+  if ((toolName === 'plan_task_add' || toolName === 'skill_plan_task') && result.task) {
     const t = result.task
+    const msg = (t.message_content || '').slice(0, 30)
+    const msgSuffix = (t.message_content || '').length > 30 ? '…' : ''
     const tt = t.task_type === 'message' ? '向AI' : t.task_type === 'notify_user' ? '向用户' : t.task_type
-    return `已添加 id=${t.id}，${tt}，${t.cron_expression || ''}`
-  }
-
-  // plan_task_update
-  if (toolName === 'plan_task_update' && (result.updated !== undefined || result.task)) {
-    const t = result.task || {}
-    return `已更新 id=${result.updated ?? t.id}`
-  }
-
-  // plan_task_delete
-  if (toolName === 'plan_task_delete' && result.deleted !== undefined) {
-    return `已删除 id=${result.deleted}`
+    const cron = t.cron_expression || ''
+    const timeDesc = cron && /^\d+\s+\d+/.test(cron)
+      ? `每天 ${String(parseInt(cron.split(/\s+/)[1], 10)).padStart(2, '0')}:${String(parseInt(cron.split(/\s+/)[0], 10)).padStart(2, '0')}`
+      : cron
+    if (msg) return `新增了计划任务：${msg}${msgSuffix}（${tt}，${timeDesc}）`
+    return `新增了计划任务 id=${t.id}，${tt}，${timeDesc}`
   }
 
   // 通用兜底：简短描述，避免大段 JSON

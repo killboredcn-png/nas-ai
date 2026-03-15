@@ -131,8 +131,11 @@ def execute_skill_tool(skill_slug: str, action: str, tool_name: str = None, argu
             # 注入技能配置，供需要配置的工具使用（如 Emby 的 server_url、api_key）
             if skill.config:
                 merged_args['skill_config'] = skill.config
-            result = tool_func(**merged_args)
-            return True, result
+            raw = tool_func(**merged_args)
+            # 工具若返回 (success, data) 元组，则直接透传，便于 result_to_string 正确解析
+            if isinstance(raw, tuple) and len(raw) == 2:
+                return raw[0], raw[1]
+            return True, raw
         except Exception as e:
             return False, {"error": str(e)}
 
