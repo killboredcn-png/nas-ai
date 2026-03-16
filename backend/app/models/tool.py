@@ -608,6 +608,19 @@ class Tool(db.Model):
                 }
             },
             {
+                'name': 'docker_container_inspect',
+                'description': '查询指定容器的配置信息，返回端口映射、卷挂载、环境变量、网络等',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'container': {'type': 'string', 'description': '容器 ID 或名称'}
+                    },
+                    'required': ['container']
+                }
+            },
+            {
                 'name': 'docker_container_logs',
                 'description': '查看指定容器的日志输出',
                 'category': 'docker',
