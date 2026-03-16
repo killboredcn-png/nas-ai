@@ -47,6 +47,7 @@ class PlanTask(db.Model):
     __tablename__ = 'plan_task'
 
     id = db.Column(db.Integer, primary_key=True)
+    title = db.Column(db.String(200), nullable=False, comment='任务标题，必填')
     task_type = db.Column(db.String(20), default=TASK_TYPE_MESSAGE, nullable=False, comment='message=向AI发送, notify_user=向用户发送')
     # cron 表达式：分 时 日 月 周，如 "0 9 * * *" 每天 9:00，"0 9 * * 1-5" 工作日 9:00
     cron_expression = db.Column(db.String(80), nullable=True, comment='cron 表达式')
@@ -101,6 +102,7 @@ class PlanTask(db.Model):
         """转换为字典"""
         return {
             'id': self.id,
+            'title': self.title or '',
             'task_type': self.task_type,
             'cron_expression': self.get_effective_cron(),
             'run_once': self.run_once,

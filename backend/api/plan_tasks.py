@@ -73,6 +73,7 @@ def get_plan_tasks():
 def create_plan_task():
     """新增计划任务"""
     data = request.get_json() or {}
+    title = (data.get('title') or '').strip()
     message_content = (data.get('message_content') or '').strip()
     cron_expression = (data.get('cron_expression') or '').strip()
     run_once = bool(data.get('run_once', False))
@@ -80,6 +81,8 @@ def create_plan_task():
     if task_type not in VALID_TASK_TYPES:
         task_type = TASK_TYPE_MESSAGE
 
+    if not title:
+        return jsonify({'success': False, 'error': '任务标题不能为空'}), 400
     if not message_content:
         return jsonify({'success': False, 'error': '消息内容不能为空'}), 400
     if not _validate_cron(cron_expression):
@@ -89,6 +92,7 @@ def create_plan_task():
         }), 400
 
     task = PlanTask(
+        title=title,
         task_type=task_type,
         cron_expression=cron_expression,
         run_once=run_once,
@@ -111,6 +115,11 @@ def update_plan_task(task_id):
         return jsonify({'success': False, 'error': '计划任务不存在'}), 404
 
     data = request.get_json() or {}
+    if 'title' in data:
+        v = (data['title'] or '').strip()
+        if not v:
+            return jsonify({'success': False, 'error': '任务标题不能为空'}), 400
+        task.title = v
     if 'task_type' in data:
         v = (data['task_type'] or '').strip()
         if v in VALID_TASK_TYPES:
