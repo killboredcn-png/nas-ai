@@ -141,6 +141,11 @@
   padding: 4px 8px;
 }
 
+.book-badge-unconfigured {
+  color: #fa8c16;
+  background: rgba(250, 140, 22, 0.12);
+}
+
 /* 弹窗 - 固定尺寸 */
 .skill-book-modal .ant-modal-content {
   border-radius: 8px;
@@ -446,6 +451,53 @@
 
 .book-page-indicator {
   font-size: 14px;
+  color: var(--text-secondary);
+}
+
+/* 技能弹窗 + 文档并排布局 */
+.skill-book-modal-body.with-doc {
+  display: flex;
+  gap: 24px;
+  min-height: 400px;
+}
+
+.skill-book-modal-body.with-doc .book-modal-inner {
+  flex: 0 0 380px;
+  min-width: 0;
+}
+
+.skill-doc-section {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border-color);
+  padding-left: 24px;
+}
+
+.skill-doc-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.skill-doc-content {
+  flex: 1;
+  overflow-y: auto;
+  max-height: 65vh;
+  padding-right: 8px;
+}
+
+.skill-doc-content .markdown-renderer {
+  font-size: 13px;
+}
+
+.skill-doc-loading {
+  text-align: center;
+  padding: 40px;
   color: var(--text-secondary);
 }
 

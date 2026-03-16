@@ -20,6 +20,7 @@ FEISHU_API_BASE = 'https://open.feishu.cn/open-apis'
 
 _manager: Optional[multiprocessing.Manager] = None
 _sessions: Optional[Any] = None
+_production_ready: Optional[Any] = None  # Manager().dict() 代理，tool_id -> True 表示连接就绪
 _production_processes: Dict[int, multiprocessing.Process] = {}
 _test_processes: Dict[str, multiprocessing.Process] = {}
 SESSION_TTL = 180
@@ -44,6 +45,27 @@ def _get_sessions():
         _manager = multiprocessing.Manager()
         _sessions = _manager.dict()
     return _sessions
+
+
+def _get_production_ready():
+    """获取跨进程共享的「飞书连接就绪」状态，tool_id -> True 表示可接收消息"""
+    global _production_ready
+    if _production_ready is None:
+        _get_sessions()
+        _production_ready = _manager.dict()
+    return _production_ready
+
+
+def get_feishu_connection_status() -> Dict[int, bool]:
+    """返回各飞书工具的连接就绪状态，供前端展示「启用中」/「已启用」"""
+    ready_proxy = _get_production_ready()
+    result = {}
+    for tid, p in list(_production_processes.items()):
+        if p and p.is_alive():
+            result[tid] = bool(ready_proxy.get(tid))
+        else:
+            result[tid] = False
+    return result
 
 
 def _get_token(app_id: str, app_secret: str) -> Optional[str]:
@@ -201,7 +223,10 @@ def _reply_message(app_id: str, app_secret: str, message_id: str, content: str) 
     try:
         resp = requests.post(url, headers=headers, json=payload, timeout=10)
         data = resp.json()
-        return resp.status_code == 200 and data.get('code') == 0
+        if resp.status_code != 200 or data.get('code') != 0:
+            logger.warning(f'飞书回复消息失败: status={resp.status_code} code={data.get("code")} msg={data.get("msg")}')
+            return False
+        return True
     except Exception as e:
         logger.warning(f'飞书回复消息失败: {e}')
         return False
@@ -230,7 +255,10 @@ def _send_message(app_id: str, app_secret: str, receive_id: str, content: str) -
     try:
         resp = requests.post(url, params=params, headers=headers, json=payload, timeout=10)
         data = resp.json()
-        return resp.status_code == 200 and data.get('code') == 0
+        if resp.status_code != 200 or data.get('code') != 0:
+            logger.warning(f'飞书发送消息失败: status={resp.status_code} code={data.get("code")} msg={data.get("msg")} receive_id={receive_id}')
+            return False
+        return True
     except Exception as e:
         logger.warning(f'飞书发送消息失败: {e}')
         return False
@@ -265,6 +293,15 @@ def _extract_message_from_event(data: Any) -> Optional[Dict[str, Any]]:
         msg_id = msg.get('message_id')
         chat_id = msg.get('chat_id') or ev.get('chat_id')
         chat_type = (msg.get('chat_type') or ev.get('chat_type') or 'p2p').lower()
+        # create_time: 消息发送时间，毫秒；用于过滤连接就绪前的历史消息
+        create_time_raw = msg.get('create_time') or ev.get('create_time')
+        create_time_sec = None
+        if create_time_raw is not None:
+            try:
+                ms = int(str(create_time_raw).strip())
+                create_time_sec = ms / 1000.0
+            except (ValueError, TypeError):
+                pass
         content_raw = msg.get('content', '')
         text = ''
         if content_raw:
@@ -290,6 +327,7 @@ def _extract_message_from_event(data: Any) -> Optional[Dict[str, Any]]:
             'chat_id': chat_id,
             'chat_type': chat_type,
             'mentions': mentions,
+            'create_time': create_time_sec,
         }
     except Exception as e:
         logger.warning(f'解析飞书事件失败: {e}')
@@ -330,7 +368,7 @@ def _save_chat_tool_user(tool_id: int, platform_user_id: str, platform_user_name
         logger.exception(f'保存聊天工具用户失败 tool_id=%s: {e}', tool_id)
 
 
-def _run_production_worker(tool_id: int, app_id: str, app_secret: str, sessions_proxy: Any) -> None:
+def _run_production_worker(tool_id: int, app_id: str, app_secret: str, sessions_proxy: Any, ready_proxy: Any) -> None:
     """生产模式：持久连接，收到消息时保存用户；测试会话回复「测试成功」，否则发送 AI 并回复"""
     try:
         import lark_oapi as lark
@@ -341,9 +379,20 @@ def _run_production_worker(tool_id: int, app_id: str, app_secret: str, sessions_
     app_secret = app_secret.strip()
 
     def handle_message(data: Any) -> None:
+        # 诊断：收到任何回调都会打日志，若无此日志说明连接未收到事件（可能被其他实例抢占）
+        logger.info('[聊天工具] 飞书事件回调 tool_id=%s', tool_id)
         info = _extract_message_from_event(data)
         if not info:
             logger.warning('[聊天工具] 飞书消息解析失败 tool_id=%s', tool_id)
+            return
+        # 忽略连接就绪前发送的历史消息（飞书可能在连接建立时推送积压消息）
+        ready_at = ready_proxy.get(tool_id) or 0
+        msg_create_time = info.get('create_time')
+        if ready_at and msg_create_time is not None and msg_create_time < ready_at - 1:
+            logger.info(
+                '[聊天工具] 忽略连接就绪前的历史消息 tool_id=%s message_id=%s',
+                tool_id, info.get('message_id')
+            )
             return
         msg_id = info.get('message_id')
         text = info.get('content', '')
@@ -356,7 +405,7 @@ def _run_production_worker(tool_id: int, app_id: str, app_secret: str, sessions_
         chat_type = info.get('chat_type') or 'p2p'
         is_group = chat_type in ('group', 'topic_group')
         if is_group and not _is_bot_mentioned_in_group(info, app_id, app_secret):
-            logger.debug('[聊天工具] 跳过群聊非 @ 消息 tool_id=%s message_id=%s', tool_id, msg_id)
+            logger.info('[聊天工具] 跳过群聊非 @ 消息（需 @ 机器人）tool_id=%s message_id=%s', tool_id, msg_id)
             return
         platform_user_name = None
         for uid, uid_type in _get_sender_ids(sender):
@@ -439,7 +488,10 @@ def _run_production_worker(tool_id: int, app_id: str, app_secret: str, sessions_
     try:
         handler = lark.EventDispatcherHandler.builder('', '').register_p2_im_message_receive_v1(handle_message).build()
         cli = lark.ws.Client(app_id, app_secret, event_handler=handler, log_level=lark.LogLevel.WARNING)
-        logger.info('[聊天工具] 飞书生产接收器已启动 tool_id=%s', tool_id)
+        # 子进程：WebSocket 客户端已就绪，即将连接飞书；记录就绪时间供过滤历史消息
+        ready_at = time.time()
+        ready_proxy[tool_id] = ready_at
+        logger.info('[聊天工具] 飞书生产接收器已启动 tool_id=%s（连接就绪，可接收消息）', tool_id)
         cli.start()
     except Exception as e:
         logger.exception(f'飞书生产接收器异常 tool_id={tool_id}: {e}')
@@ -465,6 +517,14 @@ def _run_test_only_worker(session_id: str, tool_id: int, app_id: str, app_secret
         if not info:
             logger.warning('[聊天工具] 飞书消息解析失败 session=%s', session_id[:8])
             return
+        # 忽略连接就绪前发送的历史消息
+        msg_create_time = info.get('create_time')
+        if ready_at and msg_create_time is not None and msg_create_time < ready_at - 1:
+            logger.info(
+                '[聊天工具] 忽略连接就绪前的历史消息(测试) session=%s message_id=%s',
+                session_id[:8], info.get('message_id')
+            )
+            return
         msg_id = info.get('message_id')
         text = info.get('content', '')
         sender = dict(info.get('sender', {}))
@@ -475,7 +535,7 @@ def _run_test_only_worker(session_id: str, tool_id: int, app_id: str, app_secret
         chat_type = info.get('chat_type') or 'p2p'
         is_group = chat_type in ('group', 'topic_group')
         if is_group and not _is_bot_mentioned_in_group(info, app_id, app_secret):
-            logger.debug('[聊天工具] 跳过群聊非 @ 消息(测试) session=%s', session_id[:8])
+            logger.info('[聊天工具] 跳过群聊非 @ 消息(测试)（需 @ 机器人）session=%s', session_id[:8])
             return
         open_id = sender.get('open_id') or sender.get('openId') or sender.get('user_id') or sender.get('userId')
         for uid, uid_type in _get_sender_ids(sender):
@@ -506,12 +566,14 @@ def _run_test_only_worker(session_id: str, tool_id: int, app_id: str, app_secret
         sessions_proxy[session_id] = s
         logger.info('[聊天工具] 飞书测试回复 %s message_id=%s', '成功' if ok else '失败', msg_id)
 
+    ready_at = 0.0  # 连接就绪时间，用于过滤历史消息
     try:
         handler = lark.EventDispatcherHandler.builder('', '').register_p2_im_message_receive_v1(handle_message).build()
         cli = lark.ws.Client(app_id, app_secret, event_handler=handler, log_level=lark.LogLevel.WARNING)
         s = dict(sessions_proxy.get(session_id, {}))
         s['status'] = 'waiting'
         sessions_proxy[session_id] = s
+        ready_at = time.time()
         cli.start()
     except Exception as e:
         logger.exception(f'飞书测试进程异常: {e}')
@@ -537,8 +599,10 @@ def sync_production_receivers() -> None:
             logger.info('[聊天工具] 企业微信回调已就绪 tool_id=%s', t.id)
     to_stop = set(_production_processes.keys()) - set(enabled.keys())
     to_start = {k: v for k, v in enabled.items() if k not in _production_processes}
+    ready_proxy = _get_production_ready()
     for tid in to_stop:
         p = _production_processes.pop(tid, None)
+        ready_proxy.pop(tid, None)
         if p and p.is_alive():
             try:
                 p.terminate()
@@ -555,11 +619,12 @@ def sync_production_receivers() -> None:
             continue
         p = multiprocessing.Process(
             target=_run_production_worker,
-            args=(tid, app_id, app_secret, sessions),
+            args=(tid, app_id, app_secret, sessions, ready_proxy),
             daemon=True,
         )
         p.start()
         _production_processes[tid] = p
+        # 主进程：子进程已 spawn；子进程需 20-60 秒完成初始化，出现「飞书生产接收器已启动」后才可接收消息
         logger.info('[聊天工具] 飞书接收器已启动 tool_id=%s', tid)
 
 

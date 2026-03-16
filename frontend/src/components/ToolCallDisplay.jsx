@@ -13,7 +13,9 @@ const TOOL_NAMES = {
   write_file: '写入文件',
   move_file: '移动文件',
   create_file: '创建文件',
+  create_directory: '创建目录',
   delete_file: '删除文件',
+  delete_directory: '删除目录',
 }
 
 /**

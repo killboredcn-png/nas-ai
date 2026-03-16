@@ -1,8 +1,13 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Modal, Button, Input, message, Tooltip, Switch } from 'antd';
-import { LeftOutlined, RightOutlined, CloseOutlined, SettingOutlined, QuestionCircleOutlined } from '@ant-design/icons';
+import { LeftOutlined, RightOutlined, CloseOutlined, SettingOutlined, QuestionCircleOutlined, FileTextOutlined } from '@ant-design/icons';
+import MarkdownRenderer from '../../components/MarkdownRenderer';
 import './SkillManager.css';
 import { getSkills, skillsAPI, toolsAPI } from '../../api';
+
+const SKILL_DOC_PATHS = {
+  docker: '/docs/skills/docker.md',
+};
 
 const SkillManager = () => {
   const [skills, setSkills] = useState([]);
@@ -13,6 +18,9 @@ const SkillManager = () => {
   const [configForm, setConfigForm] = useState({});
   const [configSaving, setConfigSaving] = useState(false);
   const [showConfigPanel, setShowConfigPanel] = useState(false);
+  const [docPanelOpen, setDocPanelOpen] = useState(false);
+  const [docContent, setDocContent] = useState('');
+  const [docLoading, setDocLoading] = useState(false);
   const contentScrollRef = useRef(null);
 
   const fetchSkills = async () => {
@@ -37,7 +45,9 @@ const SkillManager = () => {
     setSelectedSkill(skill);
     setCurrentPage(0);
     setConfigForm(skill?.config || {});
-    setShowConfigPanel(false);
+    const schema = skill?.config_schema?.properties ? skill.config_schema : (skill?.slug && knownConfigSchemas[skill.slug]) || null;
+    const hasSchema = schema?.properties && Object.keys(schema.properties).length > 0;
+    setShowConfigPanel(!!(skill?.is_configured === false && hasSchema));
     setBookModalOpen(true);
   };
 
@@ -45,6 +55,24 @@ const SkillManager = () => {
     setBookModalOpen(false);
     setSelectedSkill(null);
     setCurrentPage(0);
+    setDocPanelOpen(false);
+  };
+
+  const openDocPanel = async (slug) => {
+    const path = SKILL_DOC_PATHS[slug];
+    if (!path) return;
+    setDocPanelOpen(true);
+    setDocContent('');
+    setDocLoading(true);
+    try {
+      const res = await fetch(path);
+      const text = await res.text();
+      setDocContent(text || '文档加载失败');
+    } catch {
+      setDocContent('文档加载失败，请稍后重试');
+    } finally {
+      setDocLoading(false);
+    }
   };
 
   // 第一页为目录，后续每页为工具详情；总页数 = 1 + 工具数
@@ -109,6 +137,11 @@ const SkillManager = () => {
 
   const handleSkillToggle = async (skill, checked, e) => {
     e?.stopPropagation?.();
+    // 若启用但未配置关键参数，提示用户需先配置
+    if (checked && skill.is_configured === false) {
+      message.warning('需要配置参数才能启用该技能，请先完成技能参数配置');
+      return;
+    }
     try {
       const res = await skillsAPI.update(skill.id, { is_active: checked });
       if (res.success) {
@@ -237,53 +270,73 @@ const SkillManager = () => {
       </div>
 
       <div className="bookshelf">
-        {skills.map((skill) => (
-          <div
-            key={skill.id}
-            className={`book-card ${!skill.is_active ? 'book-card-disabled' : ''}`}
-            onClick={() => openBook(skill)}
-          >
-            <div className="book-spine"></div>
-            <div className="book-cover">
-              <h3 className="book-title">{skill.name}</h3>
-              <p className="book-desc">{skill.description}</p>
-              <div className="book-badges">
-                <span
-                  className={`book-status-dot ${skill.is_active ? 'book-status-dot-active' : 'book-status-dot-inactive'}`}
-                  title={skill.is_active ? '已启用' : '已停用'}
-                />
-                <span className="book-badge">{skill.tools?.length || 0} 个工具</span>
-                {(skill.config_schema?.properties || (skill.slug && knownConfigSchemas[skill.slug])) && (
-                  <span className="book-badge book-badge-config" title="可配置参数">⚙</span>
-                )}
+        {skills.map((skill) => {
+          const hasRequiredConfig = (skill.config_schema?.required?.length || 0) > 0;
+          const isEffectivelyDisabled = !skill.is_active || (hasRequiredConfig && !skill.is_configured);
+          return (
+            <div
+              key={skill.id}
+              className={`book-card ${isEffectivelyDisabled ? 'book-card-disabled' : ''}`}
+              onClick={() => openBook(skill)}
+            >
+              <div className="book-spine"></div>
+              <div className="book-cover">
+                <h3 className="book-title">{skill.name}</h3>
+                <p className="book-desc">{skill.description}</p>
+                <div className="book-badges">
+                  <span
+                    className={`book-status-dot ${skill.is_active && skill.is_configured !== false ? 'book-status-dot-active' : 'book-status-dot-inactive'}`}
+                    title={hasRequiredConfig && !skill.is_configured ? '未配置参数' : skill.is_active ? '已启用' : '已停用'}
+                  />
+                  <span className="book-badge">{skill.tools?.length || 0} 个工具</span>
+                  {(skill.config_schema?.properties || (skill.slug && knownConfigSchemas[skill.slug])) && skill.is_configured !== false && (
+                    <span className="book-badge book-badge-config" title="可配置参数">⚙</span>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       <Modal
         open={bookModalOpen}
         onCancel={closeBook}
         footer={null}
-        width={680}
+        width={docPanelOpen ? 1000 : 680}
         centered
         closable={false}
-        className="skill-book-modal"
+        className={`skill-book-modal ${docPanelOpen ? 'skill-book-modal-with-doc' : ''}`}
         styles={{ body: { padding: 0 } }}
       >
+        <div className={`skill-book-modal-body ${docPanelOpen ? 'with-doc' : ''}`}>
         <div className="book-modal-inner">
           <div className="book-modal-header">
             <div className="book-modal-title-row">
               <h2 className="book-modal-title">{selectedSkill?.name}</h2>
               <span className="book-modal-header-label">启用</span>
-              <Switch
-                size="small"
-                checked={selectedSkill?.is_active}
-                onChange={(checked) => handleSkillToggle(selectedSkill, checked)}
-              />
+              <Tooltip title={selectedSkill?.is_configured === false ? '需要配置参数才能启用该技能' : undefined}>
+                <span>
+                  <Switch
+                    size="small"
+                    checked={selectedSkill?.is_configured !== false ? selectedSkill?.is_active : false}
+                    disabled={selectedSkill?.is_configured === false}
+                    onChange={(checked) => handleSkillToggle(selectedSkill, checked)}
+                  />
+                </span>
+              </Tooltip>
             </div>
             <div className="book-modal-header-actions">
+              {SKILL_DOC_PATHS[selectedSkill?.slug] && (
+                <Button
+                  type={docPanelOpen ? 'primary' : 'default'}
+                  icon={<FileTextOutlined />}
+                  onClick={() => (docPanelOpen ? setDocPanelOpen(false) : openDocPanel(selectedSkill.slug))}
+                  size="small"
+                >
+                  查看文档
+                </Button>
+              )}
               {hasConfigSchema && (
                 <Button
                   type={showConfigPanel ? 'primary' : 'default'}
@@ -422,6 +475,24 @@ const SkillManager = () => {
               下一页
             </Button>
           </div>
+        </div>
+        {docPanelOpen && (
+          <div className="skill-doc-section">
+            <div className="skill-doc-header">
+              <span>使用文档</span>
+              <Button type="text" size="small" onClick={() => setDocPanelOpen(false)}>
+                关闭
+              </Button>
+            </div>
+            <div className="skill-doc-content">
+              {docLoading ? (
+                <div className="skill-doc-loading">加载中...</div>
+              ) : (
+                <MarkdownRenderer content={docContent} />
+              )}
+            </div>
+          </div>
+        )}
         </div>
       </Modal>
     </div>

@@ -139,3 +139,40 @@
   font-size: 12px;
   color: var(--text-secondary, #999);
 }
+
+.task-config-execution-status {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.task-config-last-run {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-config-status-success {
+  color: #52c41a;
+  font-size: 14px;
+}
+
+.task-config-status-failed {
+  color: #ff4d4f;
+  font-size: 14px;
+}
+
+.task-config-run-error {
+  font-size: 12px;
+  color: #ff4d4f;
+  background: rgba(255, 77, 79, 0.06);
+  padding: 4px 8px;
+  border-radius: 4px;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+
+.task-config-never-run {
+  color: var(--text-secondary, #999);
+  font-style: italic;
+}

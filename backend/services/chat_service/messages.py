@@ -1,0 +1,234 @@
+"""消息保存、历史、合并与会话标题"""
+import json
+from typing import Any, Dict, List
+
+from app.models.base import db
+from app.models.chat_session import ChatSession
+from app.models.chat_message import ChatMessage
+from app.models.ai_model import AIModel
+from app.tools import get_tool
+from app.tools.skill_executor import is_skill_tool
+from utils.logger import logger
+from utils.http_client import post_with_retry
+
+from .constants import SESSION_TITLE_MSG_THRESHOLD, SESSION_TITLE_MAX_LEN
+from .tools import (
+    is_tool_call_content,
+    normalize_tool_call_for_display,
+    tool_result_to_markdown,
+)
+
+
+def get_conversation_history(session_id: int, limit: int = 20) -> List[Dict[str, str]]:
+    """获取会话历史消息"""
+    messages = ChatMessage.query.filter_by(
+        session_id=session_id
+    ).order_by(ChatMessage.created_at.desc()).limit(limit).all()
+    messages.reverse()
+    return [{'role': msg.role, 'content': msg.content} for msg in messages]
+
+
+def save_message(
+    session_id: int,
+    model_id: int,
+    role: str,
+    content: str
+) -> ChatMessage:
+    """保存聊天消息到数据库"""
+    message = ChatMessage(
+        session_id=session_id,
+        model_id=model_id,
+        role=role,
+        content=content
+    )
+    db.session.add(message)
+    db.session.commit()
+    return message
+
+
+def save_tool_call_result(
+    session_id: int,
+    model_id: int,
+    tool_name: str,
+    arguments: Dict[str, Any],
+    result: Any,
+    success: bool
+) -> None:
+    """保存工具调用结果到聊天历史"""
+    args = arguments or {}
+    content = {'t': 'tc', 'n': tool_name}
+    if success:
+        content['r'] = result
+    else:
+        content['e'] = result.get('error') if isinstance(result, dict) else (result if result else '执行失败')
+
+    if is_skill_tool(tool_name):
+        try:
+            if success and isinstance(result, dict):
+                if 'tools' in result:
+                    content['s'] = f"技能 {result.get('skill', '')} 下共有 {len(result['tools'])} 个工具"
+                else:
+                    sub_tool = args.get('tool_name')
+                    if sub_tool:
+                        sub_info = get_tool(sub_tool)
+                        if sub_info and callable(sub_info.get('result_to_string')):
+                            content['s'] = sub_info['result_to_string'](result, success)
+                        else:
+                            content['s'] = str(result.get('content', result)) if result else '执行成功'
+                    else:
+                        content['s'] = str(result) if result else '执行成功'
+            else:
+                content['s'] = result.get('error', str(result)) if isinstance(result, dict) else str(result)
+        except Exception as e:
+            logger.warning(f"技能工具 {tool_name} result_to_string 失败: {e}")
+        if not content.get('s'):
+            content['s'] = tool_result_to_markdown(tool_name, result, content.get('e'), '').replace('> ', '').replace('\n\n', '').strip() or '已执行'
+    else:
+        tool_info = get_tool(tool_name)
+        if tool_info and callable(tool_info.get('result_to_string')):
+            try:
+                content['s'] = tool_info['result_to_string'](result, success)
+            except Exception as e:
+                logger.warning(f"工具 {tool_name} result_to_string 失败: {e}")
+        if not content.get('s'):
+            content['s'] = tool_result_to_markdown(tool_name, result, content.get('e'), '').replace('> ', '').replace('\n\n', '').strip() or '已执行'
+
+    save_message(
+        session_id=session_id,
+        model_id=model_id,
+        role='assistant',
+        content=json.dumps(content, ensure_ascii=False)
+    )
+
+
+def save_tool_call(
+    session_id: int,
+    model_id: int,
+    tool_name: str,
+    arguments: Dict[str, Any],
+    call_id: str
+) -> None:
+    """保存工具调用记录（等待用户交互的工具）"""
+    content = {
+        'type': 'tool_call_pending',
+        'tool_name': tool_name,
+        'arguments': arguments,
+        'call_id': call_id,
+        'status': 'pending'
+    }
+    save_message(
+        session_id=session_id,
+        model_id=model_id,
+        role='assistant',
+        content=json.dumps(content, ensure_ascii=False)
+    )
+
+
+def maybe_update_session_title(session_id: int, model_id: int) -> None:
+    """当会话消息数达到 5 条时，调用 AI 生成标题"""
+    try:
+        session = ChatSession.query.get(session_id)
+        if not session:
+            return
+        count = ChatMessage.query.filter_by(session_id=session_id).count()
+        if count != SESSION_TITLE_MSG_THRESHOLD:
+            return
+        model = AIModel.query.get(model_id)
+        if not model:
+            return
+        msgs = ChatMessage.query.filter_by(session_id=session_id).order_by(
+            ChatMessage.created_at.asc()
+        ).limit(20).all()
+        history_for_title = []
+        for m in msgs:
+            if m.role not in ('user', 'assistant'):
+                continue
+            c = (m.content or '').strip()
+            if not c or is_tool_call_content(c):
+                continue
+            history_for_title.append({'role': m.role, 'content': c[:500]})
+        if not history_for_title:
+            return
+        sys_prompt = "你是助手。根据对话内容生成简洁标题，不超过10个字。只回复标题，不要标点、不要解释。"
+        messages = [
+            {'role': 'system', 'content': sys_prompt},
+            *[{'role': m['role'], 'content': m['content']} for m in history_for_title],
+            {'role': 'user', 'content': '请为以上对话设置一个标题，不超过10个字，直接回复标题即可。'},
+        ]
+        api_base = model.api_base
+        headers = {
+            'Content-Type': 'application/json',
+            'Authorization': f'Bearer {model.api_key}',
+        }
+        payload = {
+            'model': model.name,
+            'messages': messages,
+            'max_tokens': 50,
+            'temperature': 0.3,
+            'stream': False,
+        }
+        resp = post_with_retry(
+            f'{api_base}/chat/completions',
+            headers=headers,
+            json=payload,
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            return
+        result = resp.json()
+        content = (result.get('choices', [{}])[0].get('message', {}).get('content') or '').strip()
+        if not content:
+            return
+        title = content.replace('"', '').replace('「', '').replace('」', '').strip()[:SESSION_TITLE_MAX_LEN]
+        if title:
+            session.title = title
+            from utils.datetime_utils import now_beijing
+            session.updated_at = now_beijing()
+            db.session.commit()
+            logger.info(f"会话标题已更新 - session_id={session_id}, title={title}")
+    except Exception as e:
+        logger.warning(f"更新会话标题失败 session_id={session_id}: {e}")
+
+
+def merge_messages_for_display(messages: List[Dict]) -> List[Dict]:
+    """将同一轮 AI 回复合并为单条消息"""
+    result = []
+    i = 0
+    while i < len(messages):
+        msg = messages[i]
+        role = msg.get('role', '')
+        content = msg.get('content', '')
+        if role == 'user' or role != 'assistant':
+            result.append(msg)
+            i += 1
+            continue
+        md_parts = []
+        start_i = i
+        while i < len(messages) and messages[i].get('role') == 'assistant':
+            m = messages[i]
+            c = m.get('content') or ''
+            if is_tool_call_content(c):
+                try:
+                    j = json.loads(c)
+                    norm = normalize_tool_call_for_display(j)
+                    md = tool_result_to_markdown(
+                        norm.get('tool_name', ''),
+                        norm.get('result'),
+                        norm.get('error'),
+                        norm.get('summary')
+                    )
+                    md_parts.append(md)
+                except Exception:
+                    if c.strip():
+                        md_parts.append(c)
+            else:
+                if c.strip():
+                    md_parts.append(c)
+            i += 1
+        if not md_parts:
+            continue
+        first_msg = messages[start_i]
+        extra = {k: v for k, v in first_msg.items() if k not in ('role', 'content')}
+        merged_content = '\n\n'.join(md_parts)
+        result.append({'role': 'assistant', 'content': merged_content, **extra})
+    return result

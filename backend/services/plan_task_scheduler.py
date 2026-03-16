@@ -2,7 +2,9 @@
 计划任务调度器
 每分钟检查一次，执行到期的计划任务
 使用 croniter 解析 cron 表达式
+仅执行一次（run_once）的任务，执行结束后次日自动删除
 """
+from datetime import datetime, time
 from typing import Optional
 
 from app import create_app
@@ -31,7 +33,7 @@ def _should_run_now(task: PlanTask) -> bool:
         return False
 
     try:
-        cron = croniter(cron_expr, now)
+        cron = croniter(cron_expr, now, ret_type=datetime)
         prev_run = cron.get_prev()
         # 若上一次触发时间与当前时间在同一分钟内，则应执行
         if prev_run and abs((now - prev_run).total_seconds()) < 90:
@@ -44,11 +46,29 @@ def _should_run_now(task: PlanTask) -> bool:
     return False
 
 
+def _cleanup_run_once_tasks() -> None:
+    """删除已执行且已过次日的 run_once 任务"""
+    now = now_beijing()
+    today_start = datetime.combine(now.date(), time.min)
+    to_delete = PlanTask.query.filter(
+        PlanTask.run_once == True,
+        PlanTask.is_active == False,
+        PlanTask.last_run_at != None,
+        PlanTask.last_run_at < today_start,
+    ).all()
+    for t in to_delete:
+        db.session.delete(t)
+        logger.info('[计划任务调度] 已删除次日 run_once 任务 task_id=%s', t.id)
+    if to_delete:
+        db.session.commit()
+
+
 def run_due_plan_tasks() -> None:
     """执行所有到期的计划任务"""
     app = create_app()
     with app.app_context():
         try:
+            _cleanup_run_once_tasks()
             tasks = PlanTask.query.filter_by(is_active=True).all()
             for task in tasks:
                 if _should_run_now(task):
@@ -67,3 +87,16 @@ def run_due_plan_tasks() -> None:
                         logger.warning('[计划任务调度] 执行失败 task_id=%s: %s', task.id, err)
         except Exception as e:
             logger.exception('[计划任务调度] 异常: %s', e)
+
+
+def start_scheduler() -> None:
+    """启动计划任务调度器，每分钟执行一次到期任务检查"""
+    try:
+        from apscheduler.schedulers.background import BackgroundScheduler
+    except ImportError:
+        logger.warning('[计划任务调度] APScheduler 未安装，计划任务不可用')
+        return
+    scheduler = BackgroundScheduler()
+    scheduler.add_job(run_due_plan_tasks, 'interval', minutes=1, id='plan_task_check')
+    scheduler.start()
+    logger.info('[计划任务调度] 已启动，每分钟检查到期任务')

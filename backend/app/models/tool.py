@@ -119,7 +119,7 @@ class Tool(db.Model):
             },
             {
                 'name': 'write_file',
-                'description': '向指定文件写入内容，若文件存在则覆盖',
+                'description': '向指定文件写入内容。mode: overwrite=覆盖（默认），append=追加',
                 'category': 'file',
                 'tool_type': 'general',
                 'parameters': {
@@ -133,6 +133,12 @@ class Tool(db.Model):
                             'type': 'string',
                             'description': '要写入的文本内容'
                         },
+                        'mode': {
+                            'type': 'string',
+                            'description': '写入模式：overwrite=覆盖已有内容，append=追加到文件末尾',
+                            'enum': ['overwrite', 'append'],
+                            'default': 'overwrite'
+                        },
                         'encoding': {
                             'type': 'string',
                             'description': '文件编码，默认为 utf-8',
@@ -144,7 +150,7 @@ class Tool(db.Model):
             },
             {
                 'name': 'move_file',
-                'description': '移动或重命名文件/目录。支持批量：传入 operations 数组；或单次：传入 source 和 destination',
+                'description': '移动或重命名文件（仅支持文件，不支持目录）。支持批量：传入 operations 数组；或单次：传入 source 和 destination',
                 'category': 'file',
                 'tool_type': 'general',
                 'parameters': {
@@ -175,7 +181,7 @@ class Tool(db.Model):
             },
             {
                 'name': 'create_file',
-                'description': '创建新文件或空目录',
+                'description': '创建新文件（仅创建文件，不创建目录）。可选 content 参数，创建时直接写入内容',
                 'category': 'file',
                 'tool_type': 'general',
                 'parameters': {
@@ -183,12 +189,33 @@ class Tool(db.Model):
                     'properties': {
                         'path': {
                             'type': 'string',
-                            'description': '要创建的文件或目录的完整路径'
+                            'description': '要创建的文件的完整路径'
                         },
-                        'is_directory': {
-                            'type': 'boolean',
-                            'description': '是否创建目录',
-                            'default': False
+                        'content': {
+                            'type': 'string',
+                            'description': '可选，创建时写入的文本内容。不传则创建空文件',
+                            'default': ''
+                        },
+                        'encoding': {
+                            'type': 'string',
+                            'description': '文件编码（仅当有 content 时生效），默认为 utf-8',
+                            'default': 'utf-8'
+                        }
+                    },
+                    'required': ['path']
+                }
+            },
+            {
+                'name': 'create_directory',
+                'description': '创建目录（含多级父目录）',
+                'category': 'file',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'path': {
+                            'type': 'string',
+                            'description': '要创建的目录的完整路径'
                         }
                     },
                     'required': ['path']
@@ -196,7 +223,7 @@ class Tool(db.Model):
             },
             {
                 'name': 'delete_file',
-                'description': '删除指定文件或目录。目录需设置 recursive=True 才能删除非空目录',
+                'description': '删除指定文件（仅支持删除文件，不支持删除目录）',
                 'category': 'file',
                 'tool_type': 'general',
                 'parameters': {
@@ -204,26 +231,26 @@ class Tool(db.Model):
                     'properties': {
                         'path': {
                             'type': 'string',
-                            'description': '要删除的文件或目录的完整路径'
-                        },
-                        'recursive': {
-                            'type': 'boolean',
-                            'description': '删除目录时是否递归删除（含子目录和文件），默认为 False',
-                            'default': False
+                            'description': '要删除的文件的完整路径'
                         }
                     },
                     'required': ['path']
                 }
             },
             {
-                'name': 'emby_get_server_info',
-                'description': '获取 Emby 媒体服务器信息，包括服务器名称、版本等',
-                'category': 'emby',
+                'name': 'delete_directory',
+                'description': '删除空目录。仅当目录为空时可删除，有文件或子目录时不可删除',
+                'category': 'file',
                 'tool_type': 'general',
                 'parameters': {
                     'type': 'object',
-                    'properties': {},
-                    'required': []
+                    'properties': {
+                        'path': {
+                            'type': 'string',
+                            'description': '要删除的目录的完整路径'
+                        }
+                    },
+                    'required': ['path']
                 }
             },
             {
@@ -264,7 +291,7 @@ class Tool(db.Model):
             },
             {
                 'name': 'emby_get_item_detail',
-                'description': '获取 Emby 中指定媒体项的详细信息',
+                'description': '获取 Emby 中指定媒体项的详细信息。剧集(Series)会返回：总季数、每季集数、最新一集（集数、名称、播出日期）',
                 'category': 'emby',
                 'tool_type': 'general',
                 'parameters': {
@@ -366,21 +393,6 @@ class Tool(db.Model):
                 }
             },
             {
-                'name': 'moviepilot_subscribe_search',
-                'description': '在 MoviePilot 中搜索订阅',
-                'category': 'moviepilot',
-                'tool_type': 'general',
-                'parameters': {
-                    'type': 'object',
-                    'properties': {
-                        'keyword': {'type': 'string', 'description': '搜索关键词'},
-                        'page': {'type': 'integer', 'default': 1},
-                        'page_size': {'type': 'integer', 'default': 20}
-                    },
-                    'required': ['keyword']
-                }
-            },
-            {
                 'name': 'moviepilot_subscribe_detail',
                 'description': '获取 MoviePilot 中指定订阅的详细信息',
                 'category': 'moviepilot',
@@ -394,22 +406,8 @@ class Tool(db.Model):
                 }
             },
             {
-                'name': 'moviepilot_subscribe_popular',
-                'description': '获取 MoviePilot 热门订阅（基于用户共享数据）',
-                'category': 'moviepilot',
-                'tool_type': 'general',
-                'parameters': {
-                    'type': 'object',
-                    'properties': {
-                        'page': {'type': 'integer', 'default': 1},
-                        'page_size': {'type': 'integer', 'default': 20}
-                    },
-                    'required': []
-                }
-            },
-            {
                 'name': 'moviepilot_subscribe_add',
-                'description': '在 MoviePilot 中新增订阅，可指定保存路径、开始集数',
+                'description': '在 MoviePilot 中新增订阅，需提供 TMDB ID、媒体类型和保存路径',
                 'category': 'moviepilot',
                 'tool_type': 'general',
                 'parameters': {
@@ -417,25 +415,69 @@ class Tool(db.Model):
                     'properties': {
                         'tmdbid': {'type': 'string', 'description': 'TMDB ID'},
                         'type': {'type': 'string', 'description': '媒体类型：movie/tv'},
-                        'season': {'type': 'integer', 'description': '剧集专用，订阅指定季'},
                         'save_path': {'type': 'string', 'description': '保存路径，下载文件的存储目录'},
-                        'start_episode': {'type': 'integer', 'description': '开始集数，剧集专用，从第几集开始订阅'}
+                        'season': {'type': 'integer', 'description': '剧集专用，订阅指定季'},
+                        'start_episode': {'type': 'integer', 'description': '开始集数，剧集专用'}
                     },
-                    'required': ['tmdbid', 'type']
+                    'required': ['tmdbid', 'type', 'save_path']
                 }
             },
             {
-                'name': 'moviepilot_subscribe_refresh',
-                'description': '刷新 MoviePilot 订阅',
+                'name': 'moviepilot_site_list',
+                'description': '获取 MoviePilot 所有站点列表',
+                'category': 'moviepilot',
+                'tool_type': 'general',
+                'parameters': {'type': 'object', 'properties': {}, 'required': []}
+            },
+            {
+                'name': 'moviepilot_media_detail',
+                'description': '获取 MoviePilot 中指定媒体的详细信息',
                 'category': 'moviepilot',
                 'tool_type': 'general',
                 'parameters': {
                     'type': 'object',
                     'properties': {
-                        'subscribe_id': {'type': 'string', 'description': '可选，指定订阅 ID 刷新'}
+                        'media_id': {'type': 'string', 'description': '媒体 ID'}
                     },
-                    'required': []
+                    'required': ['media_id']
                 }
+            },
+            {
+                'name': 'moviepilot_search_title',
+                'description': '资源标题搜索，根据标题搜索可下载的资源',
+                'category': 'moviepilot',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'keyword': {'type': 'string', 'description': '搜索关键词'},
+                        'page': {'type': 'integer', 'default': 1},
+                        'page_size': {'type': 'integer', 'default': 20}
+                    },
+                    'required': ['keyword']
+                }
+            },
+            {
+                'name': 'moviepilot_download_add',
+                'description': '添加下载任务',
+                'category': 'moviepilot',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'url': {'type': 'string', 'description': '下载链接或种子链接'},
+                        'save_path': {'type': 'string', 'description': '保存路径'},
+                        'category': {'type': 'string', 'description': '分类：movie/tv'}
+                    },
+                    'required': ['url']
+                }
+            },
+            {
+                'name': 'moviepilot_douban_showing',
+                'description': '获取豆瓣热映（正在热映的电影）',
+                'category': 'moviepilot',
+                'tool_type': 'general',
+                'parameters': {'type': 'object', 'properties': {}, 'required': []}
             },
             {
                 'name': 'plan_task_list',
@@ -491,6 +533,262 @@ class Tool(db.Model):
                     'required': ['task_id']
                 }
             },
+            {
+                'name': 'docker_container_list',
+                'description': '查询所有 Docker 容器（含运行中和已停止的），返回容器 ID、名称、状态、镜像等信息',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'all': {
+                            'type': 'boolean',
+                            'description': '是否包含已停止的容器，默认 true 显示全部',
+                            'default': True
+                        }
+                    },
+                    'required': []
+                }
+            },
+            {
+                'name': 'docker_container_start',
+                'description': '启动指定容器',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'container': {'type': 'string', 'description': '容器 ID 或名称'}
+                    },
+                    'required': ['container']
+                }
+            },
+            {
+                'name': 'docker_container_stop',
+                'description': '停止指定容器',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'container': {'type': 'string', 'description': '容器 ID 或名称'},
+                        'timeout': {'type': 'integer', 'description': '停止超时秒数，默认 10', 'default': 10}
+                    },
+                    'required': ['container']
+                }
+            },
+            {
+                'name': 'docker_container_restart',
+                'description': '重启指定容器',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'container': {'type': 'string', 'description': '容器 ID 或名称'},
+                        'timeout': {'type': 'integer', 'description': '停止超时秒数，默认 10', 'default': 10}
+                    },
+                    'required': ['container']
+                }
+            },
+            {
+                'name': 'docker_container_delete',
+                'description': '删除指定容器。运行中的容器需先停止，或使用 force 强制删除',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'container': {'type': 'string', 'description': '容器 ID 或名称'},
+                        'force': {'type': 'boolean', 'description': '是否强制删除（会先停止运行中的容器）', 'default': False}
+                    },
+                    'required': ['container']
+                }
+            },
+            {
+                'name': 'docker_container_logs',
+                'description': '查看指定容器的日志输出',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'container': {'type': 'string', 'description': '容器 ID 或名称'},
+                        'tail': {'type': 'integer', 'description': '显示最后 N 行，默认 100', 'default': 100},
+                        'timestamps': {'type': 'boolean', 'description': '是否显示时间戳', 'default': True}
+                    },
+                    'required': ['container']
+                }
+            },
+            {
+                'name': 'docker_image_list',
+                'description': '查询所有 Docker 镜像，返回仓库名、标签、ID、大小等信息',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'repository': {'type': 'string', 'description': '可选，按仓库名过滤，如 nginx、redis'}
+                    },
+                    'required': []
+                }
+            },
+            {
+                'name': 'docker_image_delete',
+                'description': '删除指定镜像。多个镜像用逗号分隔。被容器使用的镜像需先删除容器或使用 force',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'images': {'type': 'string', 'description': '镜像名或 ID，多个用逗号分隔，如 nginx:latest,redis:alpine'},
+                        'force': {'type': 'boolean', 'description': '是否强制删除', 'default': False}
+                    },
+                    'required': ['images']
+                }
+            },
+            {
+                'name': 'docker_container_create',
+                'description': '通过参数创建并启动容器。支持 image、name、ports、volumes、env 等常用参数',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'image': {'type': 'string', 'description': '镜像名，如 nginx:latest、redis:alpine'},
+                        'name': {'type': 'string', 'description': '容器名称，可选'},
+                        'ports': {'type': 'string', 'description': '端口映射，如 8080:80 或 8080:80,3000:3000'},
+                        'volumes': {'type': 'string', 'description': '卷挂载，如 /host/path:/container/path'},
+                        'env': {'type': 'string', 'description': '环境变量，如 KEY=value，多个用逗号分隔'},
+                        'detach': {'type': 'boolean', 'description': '是否后台运行，默认 true', 'default': True},
+                        'restart': {'type': 'string', 'description': '重启策略：no/on-failure/always/unless-stopped'}
+                    },
+                    'required': ['image']
+                }
+            },
+            {
+                'name': 'docker_container_create_from_compose',
+                'description': '通过 docker-compose.yml 或 compose.yaml 文件创建并启动容器',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'compose_file': {'type': 'string', 'description': 'compose 文件路径，如 /path/to/docker-compose.yml'},
+                        'project_name': {'type': 'string', 'description': '项目名称，可选，用于区分多个 compose 项目'}
+                    },
+                    'required': ['compose_file']
+                }
+            },
+            {
+                'name': 'docker_container_update',
+                'description': '通过参数更新容器（适用于 docker run 创建的容器）。会停止并删除原容器，按新参数重新创建',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'container': {'type': 'string', 'description': '要更新的容器 ID 或名称'},
+                        'image': {'type': 'string', 'description': '新镜像名'},
+                        'name': {'type': 'string', 'description': '新容器名称，不填则沿用原容器名'},
+                        'ports': {'type': 'string', 'description': '端口映射'},
+                        'volumes': {'type': 'string', 'description': '卷挂载'},
+                        'env': {'type': 'string', 'description': '环境变量，多个用逗号分隔'},
+                        'restart': {'type': 'string', 'description': '重启策略：no/on-failure/always/unless-stopped'}
+                    },
+                    'required': ['container', 'image']
+                }
+            },
+            {
+                'name': 'docker_container_update_from_compose',
+                'description': '通过 docker-compose.yml 或 compose.yaml 文件更新容器。修改 yml 后执行可重建并启动服务',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'compose_file': {'type': 'string', 'description': 'compose 文件路径'},
+                        'project_name': {'type': 'string', 'description': '项目名称，可选，需与创建时一致'}
+                    },
+                    'required': ['compose_file']
+                }
+            },
+            {
+                'name': 'docker_config_mirror',
+                'description': '配置 Docker 镜像源（registry-mirrors），加速从国内拉取镜像。修改 daemon.json 后需重启 Docker 服务生效',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'mirror_urls': {
+                            'type': 'string',
+                            'description': '镜像源地址，多个用逗号分隔。如 https://docker.1ms.run,https://docker.xuanyuan.me'
+                        },
+                        'replace': {
+                            'type': 'boolean',
+                            'description': '是否替换现有镜像源。默认 false 表示追加，true 表示替换',
+                            'default': False
+                        }
+                    },
+                    'required': ['mirror_urls']
+                }
+            },
+            {
+                'name': 'memory_add',
+                'description': '新增一条长期记忆',
+                'category': 'memory',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'title': {'type': 'string', 'description': '可选，分类标题，如：用户偏好'},
+                        'content': {'type': 'string', 'description': '记忆内容'},
+                        'keywords': {'type': 'array', 'items': {'type': 'string'}, 'description': '可选，关键字列表'}
+                    },
+                    'required': ['content']
+                }
+            },
+            {
+                'name': 'memory_list_titles',
+                'description': '查询所有记忆标题，返回分类标题及数量',
+                'category': 'memory',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {},
+                    'required': []
+                }
+            },
+            {
+                'name': 'memory_query',
+                'description': '查询长期记忆，支持关键字和时间范围',
+                'category': 'memory',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'keyword': {'type': 'string', 'description': '搜索关键字'},
+                        'start_date': {'type': 'string', 'description': '开始日期 YYYY-MM-DD'},
+                        'end_date': {'type': 'string', 'description': '结束日期 YYYY-MM-DD'},
+                        'limit': {'type': 'integer', 'description': '返回数量', 'default': 20}
+                    },
+                    'required': []
+                }
+            },
+            {
+                'name': 'memory_delete',
+                'description': '删除指定 ID 的长期记忆',
+                'category': 'memory',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'memory_id': {'type': 'integer', 'description': '记忆 ID'}
+                    },
+                    'required': ['memory_id']
+                }
+            },
         ]
 
         # 检查表是否存在
@@ -501,7 +799,10 @@ class Tool(db.Model):
             return
 
         # 删除已废弃的工具
-        for name in ('get_current_time', 'plan_task_chat_tools'):
+        for name in ('get_current_time', 'plan_task_chat_tools', 'emby_get_server_info',
+                     'moviepilot_subscribe_popular', 'moviepilot_subscribe_refresh', 'moviepilot_subscribe_search',
+                     'moviepilot_bangumi_calendar', 'moviepilot_tmdb_trending', 'moviepilot_media_search',
+                     'moviepilot_site_statistic'):
             t = cls.query.filter_by(name=name).first()
             if t:
                 db.session.delete(t)

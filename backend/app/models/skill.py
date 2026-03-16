@@ -10,7 +10,7 @@ from app.models.base import db
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 _WORKSPACE_DIR = os.path.normpath(os.path.join(_PROJECT_ROOT, 'workspace'))
 
-# 文件操作技能默认 allowed_dirs：workspace 可读写（soul.md、rules.md、MEMORY.md、memory/ 等）
+# 文件操作技能默认 allowed_dirs：workspace 可读写（soul.md、rules.md、memory/ 等，长期记忆已迁移至数据库）
 FILE_SKILL_DEFAULT_ALLOWED_DIRS = f"{_WORKSPACE_DIR} rw"
 
 
@@ -49,6 +49,24 @@ class Skill(db.Model):
         foreign_keys='Tool.skill_id'
     )
 
+    @property
+    def is_configured(self) -> bool:
+        """
+        检查技能的关键参数是否已配置。
+        若 config_schema 有 required 字段，则 config 中必须包含所有 required 的 key 且值为非空。
+        无 required 或 required 为空时，视为已配置。
+        """
+        schema = self.config_schema or {}
+        required = schema.get('required')
+        if not required:
+            return True
+        config = self.config or {}
+        for key in required:
+            val = config.get(key)
+            if val is None or (isinstance(val, str) and not val.strip()):
+                return False
+        return True
+
     def to_dict(self, all_tools=False):
         """
         转换为字典
@@ -66,6 +84,7 @@ class Skill(db.Model):
             'config_schema': self.config_schema,
             'config': self.config,
             'is_active': self.is_active,
+            'is_configured': self.is_configured,
             'sort_order': self.sort_order,
             'tools': [t.to_dict() for t in tools_query.all()],
             'created_at': self.created_at.isoformat() if self.created_at else None,
@@ -149,7 +168,7 @@ class Skill(db.Model):
             {
                 'name': 'MoviePilot',
                 'slug': 'moviepilot',
-                'description': 'MoviePilot 订阅管理：查询订阅列表、搜索订阅、获取详情、热门订阅、新增订阅、刷新订阅等',
+                'description': 'MoviePilot：订阅管理、站点列表、媒体搜索、资源搜索、添加下载、Bangumi 日历、豆瓣热映、TMDB 流行等',
                 'sort_order': 5,
                 'config_schema': {
                     'type': 'object',
@@ -165,6 +184,32 @@ class Skill(db.Model):
                     },
                     'required': ['api_key']
                 }
+            },
+            {
+                'name': 'Docker',
+                'slug': 'docker',
+                'description': 'Docker 容器管理：查询容器、启动/停止/重启容器、通过参数或 compose 文件创建容器、配置镜像源',
+                'sort_order': 7,
+                'config_schema': {
+                    'type': 'object',
+                    'properties': {
+                        'docker_socket': {
+                            'type': 'string',
+                            'description': 'Docker socket 文件路径，如 /var/run/docker.sock。支持 unix:// 或 tcp:// 格式，如 unix:///var/run/docker.sock'
+                        },
+                        'daemon_json_path': {
+                            'type': 'string',
+                            'description': '可选。Docker daemon 配置文件路径，用于配置镜像源。默认 /etc/docker/daemon.json'
+                        }
+                    },
+                    'required': ['docker_socket']
+                }
+            },
+            {
+                'name': '记忆',
+                'slug': 'memory',
+                'description': '长期记忆管理：新增、查询标题、查询、删除记忆片段。记忆会在对话中按关键字和相似度自动加载',
+                'sort_order': 8,
             },
         ]
 
@@ -198,15 +243,15 @@ class Skill(db.Model):
         # 关联工具到技能
         file_skill = cls.query.filter_by(name='文件操作').first()
         if file_skill:
-            for name in ['list_directory', 'read_file', 'write_file', 'move_file', 'create_file', 'delete_file']:
+            for name in ['list_directory', 'read_file', 'write_file', 'move_file', 'create_file', 'create_directory', 'delete_file', 'delete_directory']:
                 Tool.query.filter_by(name=name).update({'skill_id': file_skill.id})
-            # 初始化 allowed_dirs：workspace 可读写（含 soul.md、rules.md、MEMORY.md、memory/）
+            # 初始化 allowed_dirs：workspace 可读写（含 soul.md、rules.md、memory/）
             if not file_skill.config or not file_skill.config.get('allowed_dirs'):
                 file_skill.config = file_skill.config or {}
                 file_skill.config['allowed_dirs'] = FILE_SKILL_DEFAULT_ALLOWED_DIRS
         emby_skill = cls.query.filter_by(name='Emby').first()
         if emby_skill:
-            for name in ['emby_get_server_info', 'emby_search_media', 'emby_list_libraries', 'emby_get_recently_added', 'emby_get_item_detail']:
+            for name in ['emby_search_media', 'emby_list_libraries', 'emby_get_recently_added', 'emby_get_item_detail']:
                 Tool.query.filter_by(name=name).update({'skill_id': emby_skill.id})
         tmdb_skill = cls.query.filter_by(name='TMDB').first()
         if tmdb_skill:
@@ -214,7 +259,9 @@ class Skill(db.Model):
                 Tool.query.filter_by(name=name).update({'skill_id': tmdb_skill.id})
         moviepilot_skill = cls.query.filter_by(name='MoviePilot').first()
         if moviepilot_skill:
-            for name in ['moviepilot_subscribe_list', 'moviepilot_subscribe_search', 'moviepilot_subscribe_detail', 'moviepilot_subscribe_popular', 'moviepilot_subscribe_add', 'moviepilot_subscribe_refresh']:
+            for name in ['moviepilot_subscribe_list', 'moviepilot_subscribe_detail', 'moviepilot_subscribe_add',
+             'moviepilot_site_list', 'moviepilot_media_detail', 'moviepilot_search_title', 'moviepilot_download_add',
+             'moviepilot_douban_showing']:
                 Tool.query.filter_by(name=name).update({'skill_id': moviepilot_skill.id})
         chat_tool_skill = cls.query.filter_by(name='聊天工具').first()
         if chat_tool_skill:
@@ -224,4 +271,17 @@ class Skill(db.Model):
         if plan_task_skill:
             for name in ['plan_task_list', 'plan_task_add', 'plan_task_update', 'plan_task_delete']:
                 Tool.query.filter_by(name=name).update({'skill_id': plan_task_skill.id})
+        docker_skill = cls.query.filter_by(name='Docker').first()
+        if docker_skill:
+            for name in ['docker_container_list', 'docker_container_start', 'docker_container_stop',
+                         'docker_container_restart', 'docker_container_delete', 'docker_container_logs',
+                         'docker_container_create',
+                         'docker_container_create_from_compose', 'docker_container_update',
+                         'docker_container_update_from_compose', 'docker_image_list', 'docker_image_delete',
+                         'docker_config_mirror']:
+                Tool.query.filter_by(name=name).update({'skill_id': docker_skill.id})
+        memory_skill = cls.query.filter_by(name='记忆').first()
+        if memory_skill:
+            for name in ['memory_add', 'memory_query', 'memory_list_titles', 'memory_delete']:
+                Tool.query.filter_by(name=name).update({'skill_id': memory_skill.id})
         db.session.commit()

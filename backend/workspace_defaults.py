@@ -1,7 +1,8 @@
 """
 workspace 默认文件内容
 首次运行时若 workspace 下文件不存在，则创建
-默认内容从 backend/defaults/ 目录下的 soul.md、rules.md、MEMORY.md 读取，便于编辑
+默认内容从 backend/defaults/ 目录下的 soul.md、rules.md 读取，便于编辑
+长期记忆已迁移至数据库，不再使用 workspace/MEMORY.md
 """
 
 import os
@@ -37,30 +38,20 @@ def get_default_rules() -> str:
     return '# AI 沟通规则\n\n_请编辑 backend/defaults/rules.md 设置默认规则。_\n'
 
 
-def get_default_memory() -> str:
-    """获取默认 MEMORY.md 内容，若 defaults 中不存在则返回空字符串"""
-    return _read_default_file('MEMORY.md')
-
-
 def init_workspace_if_needed(workspace_dir: str) -> None:
     """
-    若 workspace 下 soul.md、rules.md 或 MEMORY.md 不存在，则创建默认文件
+    若 workspace 下 soul.md、rules.md 不存在，则创建默认文件
+    长期记忆已迁移至数据库，不再创建 MEMORY.md
     """
     os.makedirs(workspace_dir, exist_ok=True)
     soul_path = os.path.join(workspace_dir, 'soul.md')
     rules_path = os.path.join(workspace_dir, 'rules.md')
-    memory_path = os.path.join(workspace_dir, 'MEMORY.md')
     if not os.path.exists(soul_path):
         with open(soul_path, 'w', encoding='utf-8') as f:
             f.write(get_default_soul())
     if not os.path.exists(rules_path):
         with open(rules_path, 'w', encoding='utf-8') as f:
             f.write(get_default_rules())
-    if not os.path.exists(memory_path):
-        content = get_default_memory()
-        if content:
-            with open(memory_path, 'w', encoding='utf-8') as f:
-                f.write(content)
 
 
 def reset_soul_and_rules(workspace_dir: str) -> None:

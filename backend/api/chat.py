@@ -12,7 +12,6 @@ from app.models.chat_session import ChatSession
 from app.models.base import db
 from utils.decorators import login_required
 from utils.logger import logger
-from services.chat_service import chat_simple, chat_advanced, merge_messages_for_display
 
 import requests
 
@@ -44,6 +43,7 @@ def get_session_messages(session_id: int):
     ).order_by(ChatMessage.created_at.asc()).all()
     
     msg_list = [msg.to_dict() for msg in messages]
+    from services.chat_service import merge_messages_for_display
     merged = merge_messages_for_display(msg_list)
     return jsonify({
         'session': chat_session.to_dict(),
@@ -96,13 +96,12 @@ def get_model_chat_history(model_id: int):
     ).order_by(ChatMessage.created_at.asc()).all()
     
     msg_list = [msg.to_dict() for msg in messages]
+    from services.chat_service import merge_messages_for_display
     merged = merge_messages_for_display(msg_list)
     return jsonify({
         'session': chat_session.to_dict(),
         'messages': merged
     }), 200
-
-
 
 
 

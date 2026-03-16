@@ -11,7 +11,7 @@ from app.models.base import db
 from utils.datetime_utils import now_beijing
 from utils.logger import logger
 from services.unified_session_service import get_or_create_unified_session
-from services.chat_service import chat_advanced_with_history, _get_conversation_history
+from services.chat_service import chat_advanced_with_history, get_conversation_history
 
 
 def _get_active_model_id() -> Optional[int]:
@@ -20,14 +20,24 @@ def _get_active_model_id() -> Optional[int]:
     return model.id if model else None
 
 
+def _record_task_run(task: PlanTask, success: bool, error_msg: Optional[str] = None) -> None:
+    """记录任务执行结果"""
+    task.last_run_at = now_beijing()
+    task.last_run_status = 'success' if success else 'failed'
+    task.last_run_error = None if success else (error_msg or '未知错误')
+    db.session.commit()
+
+
 def _execute_message_task(task: PlanTask) -> Tuple[bool, Optional[str]]:
     """执行「向 AI 发送消息」类型任务"""
     model_id = _get_active_model_id()
     if not model_id:
+        _record_task_run(task, False, '请先激活一个 AI 模型')
         return False, '请先激活一个 AI 模型'
 
     message_content = (task.message_content or '').strip()
     if not message_content:
+        _record_task_run(task, False, '消息内容为空')
         return False, '消息内容为空'
 
     session, err = get_or_create_unified_session(
@@ -36,6 +46,7 @@ def _execute_message_task(task: PlanTask) -> Tuple[bool, Optional[str]]:
         trigger_new_session=False,
     )
     if err or not session:
+        _record_task_run(task, False, err or '无法获取会话')
         return False, err or '无法获取会话'
 
     # 保存用户消息（模拟用户发送给 AI）
@@ -49,7 +60,7 @@ def _execute_message_task(task: PlanTask) -> Tuple[bool, Optional[str]]:
     db.session.add(user_msg)
     db.session.commit()
 
-    history = _get_conversation_history(session_id=session.id, limit=40)
+    history = get_conversation_history(session_id=session.id, limit=40)
     history = history[:-1]
 
     result = chat_advanced_with_history(
@@ -64,7 +75,9 @@ def _execute_message_task(task: PlanTask) -> Tuple[bool, Optional[str]]:
     )
 
     if not result.get('success'):
-        return False, result.get('error', 'AI 处理失败')
+        err_msg = result.get('error', 'AI 处理失败')
+        _record_task_run(task, False, err_msg)
+        return False, err_msg
 
     reply = (result.get('response') or '').strip()
     ai_msg = ChatMessage(
@@ -75,10 +88,9 @@ def _execute_message_task(task: PlanTask) -> Tuple[bool, Optional[str]]:
     )
     db.session.add(ai_msg)
     session.updated_at = now_beijing()
-    task.last_run_at = now_beijing()
-    db.session.commit()
+    _record_task_run(task, True)
 
-    from services.chat_service import _maybe_update_session_title
+    from services.chat_service import maybe_update_session_title
     _maybe_update_session_title(session.id, session.model_id)
 
     logger.info('[计划任务] 执行完成 task_id=%s session_id=%s', task.id, session.id)
@@ -91,23 +103,28 @@ def _execute_notify_user_task(task: PlanTask) -> Tuple[bool, Optional[str]]:
 
     message_content = (task.message_content or '').strip()
     if not message_content:
+        _record_task_run(task, False, '消息内容为空')
         return False, '消息内容为空'
 
     result = send_message_to_chat_tool_users(message_content)
-    task.last_run_at = now_beijing()
-    db.session.commit()
 
     if result.get('error'):
+        _record_task_run(task, False, result.get('error'))
         return False, result.get('error')
     sent = result.get('sent_count', 0)
     failed = result.get('failed_count', 0)
     if sent == 0 and failed > 0:
         details = result.get('details', [])
         errs = [d.get('error', '') for d in details if d.get('error')]
-        return False, errs[0] if errs else '发送失败'
+        err_msg = errs[0] if errs else '发送失败'
+        _record_task_run(task, False, err_msg)
+        return False, err_msg
     if sent == 0:
-        return False, '没有可通知的用户，请先在聊天工具中配置可通知用户'
+        err_msg = '没有可通知的用户，请先在聊天工具中配置可通知用户'
+        _record_task_run(task, False, err_msg)
+        return False, err_msg
 
+    _record_task_run(task, True)
     logger.info('[计划任务] 向用户发送完成 task_id=%s sent=%s failed=%s', task.id, sent, failed)
     return True, None
 
@@ -126,4 +143,5 @@ def execute_plan_task(task: PlanTask) -> Tuple[bool, Optional[str]]:
         return _execute_message_task(task)
     except Exception as e:
         logger.exception('[计划任务] 执行失败 task_id=%s: %s', task.id, e)
+        _record_task_run(task, False, str(e))
         return False, str(e)
