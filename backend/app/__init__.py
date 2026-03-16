@@ -134,8 +134,14 @@ def create_app() -> Flask:
                 db.session.execute(text('DROP TABLE IF EXISTS chat_tool_messages'))
                 db.session.execute(text('DROP TABLE IF EXISTS chat_tool_sessions'))
                 db.session.commit()
-            # 迁移：plan_task 添加 cron_expression、run_once
+            # 迁移：plan_task 添加 title
             if inspector.has_table('plan_task'):
+                pt_cols = [c['name'] for c in inspector.get_columns('plan_task')]
+                if 'title' not in pt_cols:
+                    db.session.execute(text("ALTER TABLE plan_task ADD COLUMN title VARCHAR(200) NOT NULL DEFAULT '未命名任务'"))
+                    db.session.commit()
+                    db.session.execute(text("UPDATE plan_task SET title = substr(message_content, 1, 50) WHERE title = '未命名任务' AND message_content IS NOT NULL AND message_content != ''"))
+                    db.session.commit()
                 pt_cols = [c['name'] for c in inspector.get_columns('plan_task')]
                 if 'cron_expression' not in pt_cols:
                     db.session.execute(text('ALTER TABLE plan_task ADD COLUMN cron_expression VARCHAR(80)'))
@@ -159,20 +165,35 @@ def create_app() -> Flask:
                     sched_notnull = 0
                 if sched_notnull:
                     try:
-                        rows = db.session.execute(text(
-                            'SELECT id, task_type, cron_expression, run_once, message_content, is_active, '
-                            'created_at, updated_at, last_run_at, scheduled_time, days_of_week FROM plan_task'
-                        )).fetchall()
+                        pt_cols = [c['name'] for c in inspector.get_columns('plan_task')]
+                        has_title = 'title' in pt_cols
+                        if has_title:
+                            rows = db.session.execute(text(
+                                'SELECT id, title, task_type, cron_expression, run_once, message_content, is_active, '
+                                'created_at, updated_at, last_run_at, scheduled_time, days_of_week FROM plan_task'
+                            )).fetchall()
+                        else:
+                            rows = db.session.execute(text(
+                                'SELECT id, task_type, cron_expression, run_once, message_content, is_active, '
+                                'created_at, updated_at, last_run_at, scheduled_time, days_of_week FROM plan_task'
+                            )).fetchall()
                         db.session.execute(text('DROP TABLE plan_task'))
                         db.session.commit()
                         db.create_all()
                         from app.models.plan_task import PlanTask
                         for r in rows:
-                            t = PlanTask(
-                                id=r[0], task_type=r[1], cron_expression=r[2], run_once=bool(r[3]),
-                                message_content=r[4], is_active=bool(r[5]), created_at=r[6], updated_at=r[7],
-                                last_run_at=r[8], scheduled_time=r[9], days_of_week=r[10]
-                            )
+                            if has_title:
+                                t = PlanTask(
+                                    id=r[0], title=r[1] or '未命名任务', task_type=r[2], cron_expression=r[3], run_once=bool(r[4]),
+                                    message_content=r[5], is_active=bool(r[6]), created_at=r[7], updated_at=r[8],
+                                    last_run_at=r[9], scheduled_time=r[10], days_of_week=r[11]
+                                )
+                            else:
+                                t = PlanTask(
+                                    id=r[0], title=(r[4] or '')[:50] or '未命名任务', task_type=r[1], cron_expression=r[2], run_once=bool(r[3]),
+                                    message_content=r[4], is_active=bool(r[5]), created_at=r[6], updated_at=r[7],
+                                    last_run_at=r[8], scheduled_time=r[9], days_of_week=r[10]
+                                )
                             db.session.add(t)
                         db.session.commit()
                     except Exception as ex:
@@ -215,16 +236,27 @@ def create_app() -> Flask:
                         db.session.commit()
                     except Exception:
                         # SQLite 旧版本不支持 DROP COLUMN，通过重建表迁移
-                        rows = db.session.execute(text(
-                            'SELECT id, task_type, scheduled_time, days_of_week, message_content, is_active, created_at, updated_at, last_run_at FROM plan_task'
-                        )).fetchall()
+                        pt_cols = [c['name'] for c in inspector.get_columns('plan_task')]
+                        has_title = 'title' in pt_cols
+                        if has_title:
+                            rows = db.session.execute(text(
+                                'SELECT id, title, task_type, scheduled_time, days_of_week, message_content, is_active, created_at, updated_at, last_run_at FROM plan_task'
+                            )).fetchall()
+                        else:
+                            rows = db.session.execute(text(
+                                'SELECT id, task_type, scheduled_time, days_of_week, message_content, is_active, created_at, updated_at, last_run_at FROM plan_task'
+                            )).fetchall()
                         db.session.execute(text('DROP TABLE plan_task'))
                         db.session.commit()
                         db.create_all()
                         from app.models.plan_task import PlanTask
                         for r in rows:
-                            t = PlanTask(id=r[0], task_type=r[1], scheduled_time=r[2], days_of_week=r[3],
-                                         message_content=r[4], is_active=r[5], created_at=r[6], updated_at=r[7], last_run_at=r[8])
+                            if has_title:
+                                t = PlanTask(id=r[0], title=r[1] or '未命名任务', task_type=r[2], scheduled_time=r[3], days_of_week=r[4],
+                                            message_content=r[5], is_active=r[6], created_at=r[7], updated_at=r[8], last_run_at=r[9])
+                            else:
+                                t = PlanTask(id=r[0], title=(r[4] or '')[:50] or '未命名任务', task_type=r[1], scheduled_time=r[2], days_of_week=r[3],
+                                            message_content=r[4], is_active=r[5], created_at=r[6], updated_at=r[7], last_run_at=r[8])
                             db.session.add(t)
                         db.session.commit()
         except Exception as e:

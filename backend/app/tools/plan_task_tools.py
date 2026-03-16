@@ -41,19 +41,22 @@ def _result_to_string(result, success):
             if not tasks:
                 return '当前没有计划任务'
             items = [
-                f"[{t.get('id')}] {TYPE_LABELS.get(t.get('task_type'), t.get('task_type', ''))} {t.get('schedule_display') or t.get('cron_expression')}"
+                f"[{t.get('id')}] {t.get('title') or '未命名'} {TYPE_LABELS.get(t.get('task_type'), t.get('task_type', ''))} {t.get('schedule_display') or t.get('cron_expression')}"
                 for t in tasks[:8]
             ]
             return f"共 {len(tasks)} 个计划任务：{'；'.join(items)}{'...' if len(tasks) > 8 else ''}"
         if 'task' in result:
             t = result['task']
+            title = (t.get('title') or '')[:30]
+            if title and len(str(t.get('title', ''))) > 30:
+                title += '…'
             msg = (t.get('message_content') or '')[:30]
             if msg and len(str(t.get('message_content', ''))) > 30:
                 msg += '…'
             tt = TYPE_LABELS.get(t.get('task_type'), t.get('task_type', ''))
             time_desc = _get_schedule_display(t.get('cron_expression') or '', t.get('run_once', False))
-            if msg:
-                return f"新增了计划任务：{msg}（{tt}，{time_desc or t.get('cron_expression')}）"
+            if title or msg:
+                return f"新增了计划任务：{title or msg}（{tt}，{time_desc or t.get('cron_expression')}）"
             return f"新增了计划任务 id={t.get('id')}，{tt}，{time_desc or t.get('cron_expression')}"
         if 'deleted' in result:
             return f"已删除计划任务 id={result.get('deleted')}"
@@ -94,6 +97,10 @@ def plan_task_list() -> tuple:
     parameters={
         'type': 'object',
         'properties': {
+            'title': {
+                'type': 'string',
+                'description': '任务标题，必填',
+            },
             'task_type': {
                 'type': 'string',
                 'description': '任务类型：message=向AI发送，notify_user=向用户发送',
@@ -112,12 +119,15 @@ def plan_task_list() -> tuple:
                 'description': '是否仅执行一次，执行后自动停用',
             },
         },
-        'required': ['message_content', 'cron_expression'],
+        'required': ['title', 'message_content', 'cron_expression'],
     },
     result_to_string=_result_to_string,
 )
-def plan_task_add(message_content: str, cron_expression: str, task_type: str = TASK_TYPE_MESSAGE, run_once: bool = False) -> tuple:
+def plan_task_add(title: str, message_content: str, cron_expression: str, task_type: str = TASK_TYPE_MESSAGE, run_once: bool = False) -> tuple:
     """新增计划任务"""
+    t = (title or '').strip()
+    if not t:
+        return False, {'error': '任务标题不能为空'}
     msg = (message_content or '').strip()
     if not msg:
         return False, {'error': '消息内容不能为空'}
@@ -128,6 +138,7 @@ def plan_task_add(message_content: str, cron_expression: str, task_type: str = T
     if tt not in (TASK_TYPE_MESSAGE, TASK_TYPE_NOTIFY_USER):
         tt = TASK_TYPE_MESSAGE
     task = PlanTask(
+        title=t,
         task_type=tt,
         cron_expression=expr,
         run_once=bool(run_once),
@@ -176,6 +187,10 @@ def plan_task_delete(task_id: int) -> tuple:
                 'type': 'integer',
                 'description': '要更新的计划任务 ID，可通过 plan_task_list 查询',
             },
+            'title': {
+                'type': 'string',
+                'description': '任务标题，可选，传入则覆盖',
+            },
             'task_type': {
                 'type': 'string',
                 'description': '任务类型：message=向AI发送，notify_user=向用户发送',
@@ -204,6 +219,7 @@ def plan_task_delete(task_id: int) -> tuple:
 )
 def plan_task_update(
     task_id: int,
+    title: str = None,
     task_type: str = None,
     message_content: str = None,
     cron_expression: str = None,
@@ -214,6 +230,11 @@ def plan_task_update(
     task = PlanTask.query.get(task_id)
     if not task:
         return False, {'error': f'计划任务 id={task_id} 不存在'}
+    if title is not None:
+        t = (title or '').strip()
+        if not t:
+            return False, {'error': '任务标题不能为空'}
+        task.title = t
     if task_type is not None:
         tt = (task_type or '').strip()
         if tt in (TASK_TYPE_MESSAGE, TASK_TYPE_NOTIFY_USER):
