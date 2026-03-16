@@ -12,7 +12,7 @@ from app.models.chat_message import ChatMessage
 from app.models.ai_model import AIModel
 from app.models.base import db
 from services.chat_service import chat_advanced_with_history, merge_messages_for_display, get_conversation_history
-from services.unified_session_service import get_or_create_unified_session, NEW_SESSION_KEYWORD
+from services.unified_session_service import get_or_create_chat_tool_session, NEW_SESSION_KEYWORD
 from utils.datetime_utils import now_beijing
 from utils.logger import logger
 
@@ -57,10 +57,15 @@ def process_message_and_reply(
             if not tool:
                 return False, None, '聊天工具不存在'
 
-            session, err = get_or_create_unified_session(
+            session, err = get_or_create_chat_tool_session(
                 model_id=model_id,
+                chat_tool_id=tool_id,
+                platform_user_id=platform_user_id,
+                platform_user_name=platform_user_name,
+                platform_chat_id=platform_chat_id,
                 user_message=message_content,
                 trigger_new_session=(message_content or '').strip() == NEW_SESSION_KEYWORD,
+                platform=getattr(tool, 'platform', None) or 'feishu',
             )
             if err or not session:
                 return False, None, err or '无法获取会话'
