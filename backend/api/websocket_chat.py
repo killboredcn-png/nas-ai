@@ -49,7 +49,8 @@ def _handle_connect() -> bool:
     ACTIVE_CONNECTIONS[sid] = {
         'user_id': user_id,
         'last_active': time.time(),
-        'session_id': None
+        'session_id': None,
+        'abort_requested': False
     }
     
     logger.info(f"客户端连接 - SID: {sid}, 用户 ID: {user_id}")
@@ -125,6 +126,7 @@ def _handle_chat_message(data: Dict[str, Any]):
 
         # 更新连接状态中的 session_id，确保切换会话后能正确保存消息
         ACTIVE_CONNECTIONS[sid]['session_id'] = session_id
+        ACTIVE_CONNECTIONS[sid]['abort_requested'] = False
         logger.info(f"更新连接会话状态 - SID: {sid}, 会话 ID: {session_id}")
 
         # 发送确认
@@ -146,13 +148,18 @@ def _handle_chat_message(data: Dict[str, Any]):
         
         # 使用流式聊天服务（延迟导入避免循环依赖）
         from services.chat_service import chat_stream_advanced
+
+        def get_abort_flag():
+            return ACTIVE_CONNECTIONS.get(sid, {}).get('abort_requested', False)
+
         for event in chat_stream_advanced(
             model_id=model_id,
             message=message,
             chat_mode=chat_mode,
             session_id=session_id,
             enable_tools=True,
-            enable_memory=True
+            enable_memory=True,
+            get_abort_flag=get_abort_flag
         ):
             event_type = event.get('type')
             
@@ -218,12 +225,14 @@ def _handle_chat_message(data: Dict[str, Any]):
                 elapsed_time = 0.0
                 if sid in ACTIVE_CONNECTIONS:
                     elapsed_time = time.time() - ACTIVE_CONNECTIONS[sid]['last_active']
+                    ACTIVE_CONNECTIONS[sid]['abort_requested'] = False
                 _emit_with_sequence('response:complete', {
                     'session_id': session_id,
                     'content': event.get('content'),
                     'message_id': event.get('message_id'),
                     'chunk_count': event.get('chunk_count'),
-                    'elapsed_time': elapsed_time
+                    'elapsed_time': elapsed_time,
+                    'aborted': event.get('aborted', False)
                 }, sequence_counter)
             
             elif event_type == 'tool_result':
@@ -269,6 +278,15 @@ def _handle_chat_message(data: Dict[str, Any]):
         logger.error(f"处理消息时出错 - 会话：{session_id}, 错误：{str(e)}", exc_info=True)
         emit('error', {'message': f'处理失败：{str(e)}', 'session_id': session_id})
 
+
+
+def _handle_chat_abort(data: Dict[str, Any]):
+    """处理用户中止 AI 生成"""
+    sid = request.sid
+    if sid not in ACTIVE_CONNECTIONS:
+        return
+    ACTIVE_CONNECTIONS[sid]['abort_requested'] = True
+    logger.info(f"收到中止请求 - SID: {sid}")
 
 
 def _handle_tool_result(data: Dict[str, Any]):
@@ -513,9 +531,23 @@ def _handle_tool_result(data: Dict[str, Any]):
                 has_more_tool_calls = False
                 stream_new_tool_calls = []
                 emitted_stream_call_ids = set()
+                stream_aborted = False
                 logger.info(f"开始处理 AI 流式响应 - 会话：{session_id}")
 
                 for line in response.iter_lines():
+                    if ACTIVE_CONNECTIONS.get(sid, {}).get('abort_requested'):
+                        logger.info(f"用户中止生成（工具结果流）- 会话：{session_id}")
+                        stream_aborted = True
+                        if sid in ACTIVE_CONNECTIONS:
+                            ACTIVE_CONNECTIONS[sid]['abort_requested'] = False
+                        _emit_with_sequence('response:complete', {
+                            'session_id': session_id,
+                            'content': full_response,
+                            'message_id': None,
+                            'chunk_count': chunk_count,
+                            'aborted': True
+                        }, sequence_counter)
+                        break
                     if line:
                         line = line.decode('utf-8')
 
@@ -602,81 +634,91 @@ def _handle_tool_result(data: Dict[str, Any]):
                         except Exception:
                             continue
 
-                # 流结束后，补发尚未 emit 的 tool_call（可能因 arguments 在流中未完整而延迟）
-                for tc in stream_new_tool_calls:
-                    call_id = tc.get('id')
-                    tool_name = tc.get('function', {}).get('name', '')
-                    if not call_id or not tool_name or call_id in emitted_stream_call_ids:
-                        continue
-                    try:
-                        args_str = tc.get('function', {}).get('arguments', '') or '{}'
-                        tool_args = json.loads(args_str) if args_str else {}
-                    except json.JSONDecodeError:
-                        tool_args = {}
-                    emitted_stream_call_ids.add(call_id)
-                    pending_tool_calls[call_id] = {
-                        'call_id': call_id,
-                        'tool_name': tool_name,
-                        'arguments': tool_args
-                    }
-                    _emit_with_sequence('tool:call', {
-                        'call_id': call_id,
-                        'tool_name': tool_name,
-                        'arguments': tool_args,
-                        'session_id': session_id
-                    }, sequence_counter)
-
-                # 保存 AI 响应
-                logger.info(f"AI 流式响应处理完成 - 会话：{session_id}, full_response 长度：{len(full_response)}, has_more_tool_calls: {has_more_tool_calls}, pending_tool_calls: {len(pending_tool_calls)}")
-                
-                if full_response:
-                    ai_msg = ChatMessage(
-                        session_id=session_id,
-                        model_id=model_id,
-                        role='assistant',
-                        content=full_response
-                    )
-                    db.session.add(ai_msg)
-
-                    # 更新会话时间
-                    chat_session = ChatSession.query.get(session_id)
-                    if chat_session:
-                        from utils.datetime_utils import now_beijing
-                        chat_session.updated_at = now_beijing()
-                        # 如果还没有标题，使用用户消息前 10 字
-                        if not chat_session.title and message:
-                            chat_session.title = message[:10]
-                    db.session.commit()
-                    # 消息数达到 5 条以上时，由 AI 生成标题（不保存到消息表）
-                    from services.chat_service import maybe_update_session_title
-                    maybe_update_session_title(session_id, model_id)
-
-                    logger.info(f"AI 响应已保存 - 会话：{session_id}, 消息 ID: {ai_msg.id}")
-
-                    _emit_with_sequence('response:complete', {
-                        'session_id': session_id,
-                        'content': full_response,
-                        'message_id': ai_msg.id,
-                        'chunk_count': chunk_count
-                    }, sequence_counter)
+                if stream_aborted:
+                    if 'pending_tool_calls' in ACTIVE_CONNECTIONS.get(sid, {}):
+                        del ACTIVE_CONNECTIONS[sid]['pending_tool_calls']
+                    if 'ai_tool_calls' in ACTIVE_CONNECTIONS.get(sid, {}):
+                        del ACTIVE_CONNECTIONS[sid]['ai_tool_calls']
+                    if 'chat_context' in ACTIVE_CONNECTIONS.get(sid, {}):
+                        del ACTIVE_CONNECTIONS[sid]['chat_context']
+                    if 'tool_results' in ACTIVE_CONNECTIONS.get(sid, {}):
+                        del ACTIVE_CONNECTIONS[sid]['tool_results']
                 else:
-                    # 没有文本响应，可能还有工具调用或其他情况
-                    _emit_with_sequence('response:complete', {
-                        'session_id': session_id,
-                        'content': '',
-                        'message_id': None,
-                        'chunk_count': chunk_count
-                    }, sequence_counter)
+                    # 流结束后，补发尚未 emit 的 tool_call（可能因 arguments 在流中未完整而延迟）
+                    for tc in stream_new_tool_calls:
+                        call_id = tc.get('id')
+                        tool_name = tc.get('function', {}).get('name', '')
+                        if not call_id or not tool_name or call_id in emitted_stream_call_ids:
+                            continue
+                        try:
+                            args_str = tc.get('function', {}).get('arguments', '') or '{}'
+                            tool_args = json.loads(args_str) if args_str else {}
+                        except json.JSONDecodeError:
+                            tool_args = {}
+                        emitted_stream_call_ids.add(call_id)
+                        pending_tool_calls[call_id] = {
+                            'call_id': call_id,
+                            'tool_name': tool_name,
+                            'arguments': tool_args
+                        }
+                        _emit_with_sequence('tool:call', {
+                            'call_id': call_id,
+                            'tool_name': tool_name,
+                            'arguments': tool_args,
+                            'session_id': session_id
+                        }, sequence_counter)
 
-                # 清理上下文
-                if 'pending_tool_calls' in ACTIVE_CONNECTIONS[sid]:
-                    del ACTIVE_CONNECTIONS[sid]['pending_tool_calls']
-                if 'ai_tool_calls' in ACTIVE_CONNECTIONS[sid]:
-                    del ACTIVE_CONNECTIONS[sid]['ai_tool_calls']
-                if 'chat_context' in ACTIVE_CONNECTIONS[sid]:
-                    del ACTIVE_CONNECTIONS[sid]['chat_context']
-                if 'tool_results' in ACTIVE_CONNECTIONS[sid]:
-                    del ACTIVE_CONNECTIONS[sid]['tool_results']
+                    # 保存 AI 响应
+                    logger.info(f"AI 流式响应处理完成 - 会话：{session_id}, full_response 长度：{len(full_response)}, has_more_tool_calls: {has_more_tool_calls}, pending_tool_calls: {len(pending_tool_calls)}")
+                    
+                    if full_response:
+                        ai_msg = ChatMessage(
+                            session_id=session_id,
+                            model_id=model_id,
+                            role='assistant',
+                            content=full_response
+                        )
+                        db.session.add(ai_msg)
+
+                        # 更新会话时间
+                        chat_session = ChatSession.query.get(session_id)
+                        if chat_session:
+                            from utils.datetime_utils import now_beijing
+                            chat_session.updated_at = now_beijing()
+                            # 如果还没有标题，使用用户消息前 10 字
+                            if not chat_session.title and message:
+                                chat_session.title = message[:10]
+                        db.session.commit()
+                        # 消息数达到 5 条以上时，由 AI 生成标题（不保存到消息表）
+                        from services.chat_service import maybe_update_session_title
+                        maybe_update_session_title(session_id, model_id)
+
+                        logger.info(f"AI 响应已保存 - 会话：{session_id}, 消息 ID: {ai_msg.id}")
+
+                        _emit_with_sequence('response:complete', {
+                            'session_id': session_id,
+                            'content': full_response,
+                            'message_id': ai_msg.id,
+                            'chunk_count': chunk_count
+                        }, sequence_counter)
+                    else:
+                        # 没有文本响应，可能还有工具调用或其他情况
+                        _emit_with_sequence('response:complete', {
+                            'session_id': session_id,
+                            'content': '',
+                            'message_id': None,
+                            'chunk_count': chunk_count
+                        }, sequence_counter)
+
+                    # 清理上下文
+                    if 'pending_tool_calls' in ACTIVE_CONNECTIONS[sid]:
+                        del ACTIVE_CONNECTIONS[sid]['pending_tool_calls']
+                    if 'ai_tool_calls' in ACTIVE_CONNECTIONS[sid]:
+                        del ACTIVE_CONNECTIONS[sid]['ai_tool_calls']
+                    if 'chat_context' in ACTIVE_CONNECTIONS[sid]:
+                        del ACTIVE_CONNECTIONS[sid]['chat_context']
+                    if 'tool_results' in ACTIVE_CONNECTIONS[sid]:
+                        del ACTIVE_CONNECTIONS[sid]['tool_results']
 
             else:
                 try:
@@ -768,6 +810,7 @@ def init_socketio(app) -> SocketIO:
     _socketio.on('connect')(_handle_connect)
     _socketio.on('disconnect')(_handle_disconnect)
     _socketio.on('chat:message')(_handle_chat_message)
+    _socketio.on('chat:abort')(_handle_chat_abort)
     _socketio.on('tool:result')(_handle_tool_result)
     _socketio.on('ping')(_handle_ping)
 

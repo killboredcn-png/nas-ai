@@ -2,34 +2,23 @@ import { useState } from 'react'
 import { Collapse } from 'antd'
 import { CheckCircleOutlined, CloseCircleOutlined, LoadingOutlined, ToolOutlined, DownOutlined, UpOutlined } from '@ant-design/icons'
 import './ToolCallDisplay.css'
-import { getToolDisplayName as getDisplayName, formatToolResultForDisplay } from '../utils/toolDisplay'
+import { getToolDisplayName, getToolDescription, formatToolResultForDisplay, resolveEffectiveToolName } from '../utils/toolDisplay'
 
 const { Panel } = Collapse
 
-const TOOL_NAMES = {
-  skill_file: '文件操作技能',
-  list_directory: '列举目录',
-  read_file: '读取文件',
-  write_file: '写入文件',
-  move_file: '移动文件',
-  create_file: '创建文件',
-  create_directory: '创建目录',
-  delete_file: '删除文件',
-  delete_directory: '删除目录',
-}
-
 /**
  * 工具调用展示组件
+ * 三部分结构：工具名称、工具描述、工具结果（简略）
  * @param {Object} props
  * @param {string} props.toolName - 工具名称
  * @param {Object} props.arguments - 工具参数
  * @param {string} props.status - 状态：'calling' | 'completed' | 'failed'
  * @param {any} props.result - 工具执行结果
  * @param {string} props.error - 错误信息
+ * @param {string} props.summary - 后端提供的简略结果（历史消息用，与 result_to_string 一致）
  */
-function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result, error }) {
+function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result, error, summary }) {
   const [isExpanded, setIsExpanded] = useState(false)
-  const getToolDisplayName = (name) => TOOL_NAMES[name] || getDisplayName(name) || name
 
   const getStatusIcon = () => {
     switch (status) {
@@ -44,9 +33,10 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
     }
   }
 
+  const effectiveToolName = resolveEffectiveToolName(toolName, args)
   const formatResult = (data, success = true) => {
     if (typeof data === 'string') return data
-    return formatToolResultForDisplay(toolName, data, success)
+    return formatToolResultForDisplay(effectiveToolName, data, success)
   }
 
   const formatArgValue = (value) => {
@@ -69,7 +59,6 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
     ))
   }
 
-  // 获取状态文本
   const getStatusText = () => {
     switch (status) {
       case 'calling':
@@ -83,20 +72,29 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
     }
   }
 
-  // 切换展开/折叠状态
-  const toggleExpand = () => {
-    setIsExpanded(!isExpanded)
-  }
+  const toggleExpand = () => setIsExpanded(!isExpanded)
+
+  const displayName = getToolDisplayName(toolName, args)
+  const description = getToolDescription(toolName, args)
+  const briefResult = status === 'calling'
+    ? '正在执行...'
+    : status === 'failed'
+      ? (error || '执行失败')
+      : (summary && String(summary).trim())
+        ? summary
+        : result != null
+          ? formatResult(result, true)
+          : '已执行'
 
   return (
-    <div className={`tool-call-display ${status}`}>
-      {/* 可折叠的头部 */}
+    <div className={`tool-call-display tool-call-three-parts ${status}`}>
+      {/* 第一部分：工具名称 */}
       <div className="tool-call-header" onClick={toggleExpand}>
         <div className="tool-call-title">
           <ToolOutlined className="tool-call-icon" />
-          <span className="tool-call-name">{getToolDisplayName(toolName)}</span>
+          <span className="tool-call-name">{displayName}</span>
           {status !== 'calling' && (
-            <span className="tool-call-name-en">{toolName}</span>
+            <span className="tool-call-name-en">{effectiveToolName}</span>
           )}
           <span className={`tool-call-status-text ${status}`}>{getStatusText()}</span>
         </div>
@@ -108,39 +106,45 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
         </div>
       </div>
 
-      {/* 折叠面板内容 */}
-      <Collapse 
-        bordered={false} 
-        activeKey={isExpanded ? ['content'] : []} 
+      {/* 第二部分：工具描述 */}
+      {description && (
+        <div className="tool-call-description">
+          <span className="tool-call-desc-label">描述：</span>
+          <span className="tool-call-desc-text">{description}</span>
+        </div>
+      )}
+
+      {/* 第三部分：工具结果（简略） */}
+      <div className="tool-call-result-brief">
+        <span className="tool-call-result-label">结果：</span>
+        <span className="tool-call-result-text">{briefResult}</span>
+      </div>
+
+      {/* 折叠详情：参数、完整结果 */}
+      <Collapse
+        bordered={false}
+        activeKey={isExpanded ? ['detail'] : []}
         onChange={() => setIsExpanded(!isExpanded)}
         className="tool-call-collapse"
         expandIcon={null}
       >
-        <Panel header="" key="content" className="tool-call-panel">
+        <Panel header="" key="detail" className="tool-call-panel">
           <div className="tool-call-body">
-            {status === 'calling' && (
-              <div className="tool-call-status-text">
-                正在执行工具...
-              </div>
-            )}
-
             <div className="tool-call-section">
-                <div className="tool-call-section-title">参数</div>
-                <div className="tool-call-args">
-                  {formatArguments(args)}
-                </div>
+              <div className="tool-call-section-title">参数</div>
+              <div className="tool-call-args">
+                {formatArguments(args)}
               </div>
-
+            </div>
             {status === 'completed' && result && (
               <div className="tool-call-section">
-                <div className="tool-call-section-title success">执行结果</div>
+                <div className="tool-call-section-title success">完整结果</div>
                 <div className="tool-call-result">{formatResult(result, true)}</div>
               </div>
             )}
-
             {status === 'failed' && error && (
               <div className="tool-call-section">
-                <div className="tool-call-section-title failed">执行失败</div>
+                <div className="tool-call-section-title failed">错误详情</div>
                 <div className="tool-call-error">{error}</div>
               </div>
             )}

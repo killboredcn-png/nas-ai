@@ -663,27 +663,8 @@ class Tool(db.Model):
                 }
             },
             {
-                'name': 'docker_container_create',
-                'description': '通过参数创建并启动容器。支持 image、name、ports、volumes、env 等常用参数',
-                'category': 'docker',
-                'tool_type': 'general',
-                'parameters': {
-                    'type': 'object',
-                    'properties': {
-                        'image': {'type': 'string', 'description': '镜像名，如 nginx:latest、redis:alpine'},
-                        'name': {'type': 'string', 'description': '容器名称，可选'},
-                        'ports': {'type': 'string', 'description': '端口映射，如 8080:80 或 8080:80,3000:3000'},
-                        'volumes': {'type': 'string', 'description': '卷挂载，如 /host/path:/container/path'},
-                        'env': {'type': 'string', 'description': '环境变量，如 KEY=value，多个用逗号分隔'},
-                        'detach': {'type': 'boolean', 'description': '是否后台运行，默认 true', 'default': True},
-                        'restart': {'type': 'string', 'description': '重启策略：no/on-failure/always/unless-stopped'}
-                    },
-                    'required': ['image']
-                }
-            },
-            {
                 'name': 'docker_container_create_from_compose',
-                'description': '通过 docker-compose.yml 或 compose.yaml 文件创建并启动容器',
+                'description': '通过 docker-compose.yml 或 compose.yaml 文件创建并启动容器。创建容器仅支持 compose 方式',
                 'category': 'docker',
                 'tool_type': 'general',
                 'parameters': {
@@ -696,27 +677,8 @@ class Tool(db.Model):
                 }
             },
             {
-                'name': 'docker_container_update',
-                'description': '通过参数更新容器（适用于 docker run 创建的容器）。会停止并删除原容器，按新参数重新创建',
-                'category': 'docker',
-                'tool_type': 'general',
-                'parameters': {
-                    'type': 'object',
-                    'properties': {
-                        'container': {'type': 'string', 'description': '要更新的容器 ID 或名称'},
-                        'image': {'type': 'string', 'description': '新镜像名'},
-                        'name': {'type': 'string', 'description': '新容器名称，不填则沿用原容器名'},
-                        'ports': {'type': 'string', 'description': '端口映射'},
-                        'volumes': {'type': 'string', 'description': '卷挂载'},
-                        'env': {'type': 'string', 'description': '环境变量，多个用逗号分隔'},
-                        'restart': {'type': 'string', 'description': '重启策略：no/on-failure/always/unless-stopped'}
-                    },
-                    'required': ['container', 'image']
-                }
-            },
-            {
                 'name': 'docker_container_update_from_compose',
-                'description': '通过 docker-compose.yml 或 compose.yaml 文件更新容器。修改 yml 后执行可重建并启动服务',
+                'description': '通过 docker-compose.yml 或 compose.yaml 文件更新容器。修改 yml 后执行可重建并启动服务。更新容器仅支持 compose 方式',
                 'category': 'docker',
                 'tool_type': 'general',
                 'parameters': {
@@ -729,24 +691,17 @@ class Tool(db.Model):
                 }
             },
             {
-                'name': 'docker_config_mirror',
-                'description': '配置 Docker 镜像源（registry-mirrors），加速从国内拉取镜像。修改 daemon.json 后需重启 Docker 服务生效',
+                'name': 'docker_image_update_from_compose',
+                'description': '通过 compose 文件拉取最新镜像并重建容器。风险较高：会拉取 compose 中定义的所有服务的最新镜像并重启容器。仅支持 compose 方式',
                 'category': 'docker',
                 'tool_type': 'general',
                 'parameters': {
                     'type': 'object',
                     'properties': {
-                        'mirror_urls': {
-                            'type': 'string',
-                            'description': '镜像源地址，多个用逗号分隔。如 https://docker.1ms.run,https://docker.xuanyuan.me'
-                        },
-                        'replace': {
-                            'type': 'boolean',
-                            'description': '是否替换现有镜像源。默认 false 表示追加，true 表示替换',
-                            'default': False
-                        }
+                        'compose_file': {'type': 'string', 'description': 'compose 文件路径，如 /path/to/docker-compose.yml'},
+                        'project_name': {'type': 'string', 'description': '项目名称，可选，需与创建时一致'}
                     },
-                    'required': ['mirror_urls']
+                    'required': ['compose_file']
                 }
             },
             {
@@ -833,7 +788,8 @@ class Tool(db.Model):
         for name in ('get_current_time', 'plan_task_chat_tools', 'emby_get_server_info',
                      'moviepilot_subscribe_popular', 'moviepilot_subscribe_refresh', 'moviepilot_subscribe_search',
                      'moviepilot_bangumi_calendar', 'moviepilot_tmdb_trending', 'moviepilot_media_search',
-                     'moviepilot_site_statistic'):
+                     'moviepilot_site_statistic',
+                     'docker_config_mirror', 'docker_container_create', 'docker_container_update'):
             t = cls.query.filter_by(name=name).first()
             if t:
                 db.session.delete(t)

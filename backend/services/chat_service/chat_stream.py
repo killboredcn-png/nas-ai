@@ -1,7 +1,7 @@
 """流式高级聊天"""
 import json
 import time
-from typing import Any, Dict, Generator, List, Optional
+from typing import Any, Callable, Dict, Generator, List, Optional
 
 import requests
 
@@ -29,7 +29,8 @@ def chat_stream_advanced(
     enable_tools: bool = True,
     enable_memory: bool = True,
     max_history_messages: int = 20,
-    max_tool_iterations: int = 10
+    max_tool_iterations: int = 10,
+    get_abort_flag: Optional[Callable[[], bool]] = None
 ) -> Generator[Dict[str, Any], None, None]:
     """高级聊天函数（流式响应版本）"""
     try:
@@ -106,6 +107,17 @@ def chat_stream_advanced(
         chunk_count = 0
 
         while iteration < max_tool_iterations:
+            if get_abort_flag and get_abort_flag():
+                logger.info(f"用户中止生成 - 会话：{session_id}")
+                yield {
+                    'type': 'complete',
+                    'content': final_response_content,
+                    'session_id': session_id,
+                    'message_id': None,
+                    'chunk_count': chunk_count,
+                    'aborted': True
+                }
+                return
             iteration += 1
             logger.info(f"开始第 {iteration} 轮对话")
 
@@ -152,6 +164,17 @@ def chat_stream_advanced(
             emitted_tool_call_ids = set()
 
             for line in response.iter_lines():
+                if get_abort_flag and get_abort_flag():
+                    logger.info(f"用户中止生成 - 会话：{session_id}")
+                    yield {
+                        'type': 'complete',
+                        'content': full_response,
+                        'session_id': session_id,
+                        'message_id': None,
+                        'chunk_count': chunk_count,
+                        'aborted': True
+                    }
+                    return
                 if line:
                     line = line.decode('utf-8')
                     if not line.startswith('data: '):
@@ -240,6 +263,17 @@ def chat_stream_advanced(
             executed_call_ids = set()
 
             for tool_call in tool_calls:
+                if get_abort_flag and get_abort_flag():
+                    logger.info(f"用户中止生成（工具执行中）- 会话：{session_id}")
+                    yield {
+                        'type': 'complete',
+                        'content': full_response,
+                        'session_id': session_id,
+                        'message_id': None,
+                        'chunk_count': chunk_count,
+                        'aborted': True
+                    }
+                    return
                 call_id = tool_call.get('id', '')
                 if call_id in executed_call_ids:
                     logger.warning(f"跳过重复工具调用 - call_id: {call_id}")

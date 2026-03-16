@@ -95,6 +95,44 @@
   gap: 8px;
 }
 
+/* 三部分结构：工具描述、工具结果（简略） */
+.tool-call-three-parts .tool-call-description,
+.tool-call-three-parts .tool-call-result-brief {
+  padding: 8px 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  border-top: 1px solid var(--border-color);
+}
+
+.tool-call-three-parts .tool-call-description {
+  background: var(--bg-primary);
+}
+
+.tool-call-three-parts .tool-call-result-brief {
+  background: var(--bg-secondary);
+}
+
+.tool-call-desc-label,
+.tool-call-result-label {
+  color: var(--text-secondary);
+  font-weight: 500;
+  margin-right: 6px;
+  flex-shrink: 0;
+}
+
+.tool-call-desc-text,
+.tool-call-result-text {
+  color: var(--text-primary);
+}
+
+.tool-call-result-brief .tool-call-result-text {
+  font-weight: 500;
+}
+
+.tool-call-three-parts .tool-call-collapse {
+  border-top: 1px solid var(--border-color);
+}
+
 .expand-icon {
   font-size: 12px;
   color: var(--text-tertiary);

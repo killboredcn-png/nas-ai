@@ -188,6 +188,15 @@ class WebSocketService {
   }
 
   /**
+   * 中止当前 AI 生成
+   */
+  abort() {
+    if (this.socket?.connected) {
+      this.socket.emit('chat:abort', {})
+    }
+  }
+
+  /**
    * 发送心跳
    */
   ping() {
