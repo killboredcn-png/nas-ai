@@ -14,18 +14,21 @@ from app.models.base import db
 TYPE_LABELS = {TASK_TYPE_MESSAGE: '向AI', TASK_TYPE_NOTIFY_USER: '向用户'}
 
 
-def _cron_to_readable(cron: str) -> str:
-    """将 cron（分 时 日 月 周）转为可读时间描述"""
+def _get_schedule_display(cron: str, run_once: bool) -> str:
+    """将 cron 转为可读执行时间（与 PlanTask.get_schedule_display 逻辑一致）"""
     if not cron:
         return ''
-    parts = (cron or '').strip().split()
-    if len(parts) >= 2:
-        try:
-            minute, hour = int(parts[0]), int(parts[1])
-            return f'每天 {hour:02d}:{minute:02d}'
-        except (ValueError, IndexError):
-            pass
-    return cron
+    try:
+        from croniter import croniter
+        from datetime import datetime
+        from utils.datetime_utils import now_beijing
+        now = now_beijing()
+        cron_obj = croniter(cron.strip(), now, ret_type=datetime)
+        next_run = cron_obj.get_next(datetime)
+        fmt = f'{next_run.year}年{next_run.month}月{next_run.day}日 {next_run.hour:02d}:{next_run.minute:02d}'
+        return f'{fmt}执行' if run_once else f'下次执行：{fmt}'
+    except Exception:
+        return cron
 
 
 def _result_to_string(result, success):
@@ -37,7 +40,10 @@ def _result_to_string(result, success):
             tasks = result.get('tasks', [])
             if not tasks:
                 return '当前没有计划任务'
-            items = [f"[{t.get('id')}] {TYPE_LABELS.get(t.get('task_type'), t.get('task_type', ''))} {t.get('cron_expression')}" for t in tasks[:8]]
+            items = [
+                f"[{t.get('id')}] {TYPE_LABELS.get(t.get('task_type'), t.get('task_type', ''))} {t.get('schedule_display') or t.get('cron_expression')}"
+                for t in tasks[:8]
+            ]
             return f"共 {len(tasks)} 个计划任务：{'；'.join(items)}{'...' if len(tasks) > 8 else ''}"
         if 'task' in result:
             t = result['task']
@@ -45,7 +51,7 @@ def _result_to_string(result, success):
             if msg and len(str(t.get('message_content', ''))) > 30:
                 msg += '…'
             tt = TYPE_LABELS.get(t.get('task_type'), t.get('task_type', ''))
-            time_desc = _cron_to_readable(t.get('cron_expression') or '')
+            time_desc = _get_schedule_display(t.get('cron_expression') or '', t.get('run_once', False))
             if msg:
                 return f"新增了计划任务：{msg}（{tt}，{time_desc or t.get('cron_expression')}）"
             return f"新增了计划任务 id={t.get('id')}，{tt}，{time_desc or t.get('cron_expression')}"

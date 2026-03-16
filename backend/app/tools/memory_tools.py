@@ -7,6 +7,7 @@ from typing import Any, Dict, List
 from app.tools.base import ToolRegistry
 from services.memory_service import (
     add_long_term_memory,
+    update_long_term_memory,
     search_long_term_memories,
     delete_long_term_memory,
     get_long_term_memory,
@@ -25,7 +26,8 @@ def _result_to_string(result, success):
             content = (m.get('content') or '')[:50]
             if len(str(m.get('content', ''))) > 50:
                 content += '…'
-            return f"已添加记忆：{content}"
+            action = '已更新' if result.get('action') == 'update' else '已添加'
+            return f"{action}记忆：{content}"
         if 'memories' in result:
             mems = result.get('memories', [])
             if not mems:
@@ -67,7 +69,7 @@ def memory_list_titles(**kwargs) -> tuple:
         'properties': {
             'title': {
                 'type': 'string',
-                'description': '可选，分类标题，如：用户偏好、游戏模式。多个片段可共用'
+                'description': '必填，分类标题，如：用户偏好、游戏模式。多个片段可共用'
             },
             'content': {
                 'type': 'string',
@@ -79,13 +81,53 @@ def memory_list_titles(**kwargs) -> tuple:
                 'description': '可选，关键字列表，用于检索时匹配。不传则自动从内容提取'
             }
         },
-        'required': ['content']
+        'required': ['title', 'content']
     },
     result_to_string=_result_to_string,
 )
 def memory_add(content: str, title: str = None, keywords: List[str] = None, **kwargs) -> tuple:
     """新增长期记忆"""
     res = add_long_term_memory(content, keywords, title)
+    return res.get('success', False), res
+
+
+@ToolRegistry.register(
+    name='memory_update',
+    description='更新指定 ID 的长期记忆。可部分更新：仅传入需要修改的字段（content、title、keywords），至少提供一个',
+    parameters={
+        'type': 'object',
+        'properties': {
+            'memory_id': {
+                'type': 'integer',
+                'description': '要更新的记忆 ID'
+            },
+            'title': {
+                'type': 'string',
+                'description': '可选，新的分类标题'
+            },
+            'content': {
+                'type': 'string',
+                'description': '可选，新的记忆内容'
+            },
+            'keywords': {
+                'type': 'array',
+                'items': {'type': 'string'},
+                'description': '可选，新的关键字列表。不传则保持原有关键字'
+            }
+        },
+        'required': ['memory_id']
+    },
+    result_to_string=_result_to_string,
+)
+def memory_update(
+    memory_id: int,
+    content: str = None,
+    title: str = None,
+    keywords: List[str] = None,
+    **kwargs
+) -> tuple:
+    """更新长期记忆"""
+    res = update_long_term_memory(memory_id, content=content, title=title, keywords=keywords)
     return res.get('success', False), res
 
 
