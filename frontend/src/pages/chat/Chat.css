@@ -267,6 +267,9 @@
 .assistant-merged-part:first-child {
   margin-top: 0;
 }
+.assistant-tool-part {
+  margin: 10px 0;
+}
 .tool-inline {
   display: inline;
   padding: 2px 8px;
@@ -613,6 +616,16 @@
 
 .send-btn {
   flex-shrink: 0;
+}
+
+.send-btn.stop-btn {
+  background: #dc3545 !important;
+  border-color: #dc3545 !important;
+}
+
+.send-btn.stop-btn:hover {
+  background: #c82333 !important;
+  border-color: #bd2130 !important;
 }
 
 .input-hint {

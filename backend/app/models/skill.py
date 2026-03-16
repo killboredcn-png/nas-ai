@@ -189,7 +189,7 @@ class Skill(db.Model):
             {
                 'name': 'Docker',
                 'slug': 'docker',
-                'description': 'Docker 容器管理：查询容器、启动/停止/重启容器、通过参数或 compose 文件创建容器、配置镜像源',
+                'description': 'Docker 容器管理：查询容器、启动/停止/重启容器、通过 compose 文件创建/更新容器',
                 'sort_order': 7,
                 'config_schema': {
                     'type': 'object',
@@ -197,10 +197,6 @@ class Skill(db.Model):
                         'docker_socket': {
                             'type': 'string',
                             'description': 'Docker socket 文件路径，如 /var/run/docker.sock。支持 unix:// 或 tcp:// 格式，如 unix:///var/run/docker.sock'
-                        },
-                        'daemon_json_path': {
-                            'type': 'string',
-                            'description': '可选。Docker daemon 配置文件路径，用于配置镜像源。默认 /etc/docker/daemon.json'
                         }
                     },
                     'required': ['docker_socket']
@@ -296,10 +292,8 @@ class Skill(db.Model):
         if docker_skill:
             for name in ['docker_container_list', 'docker_container_start', 'docker_container_stop',
                          'docker_container_restart', 'docker_container_delete', 'docker_container_inspect', 'docker_container_logs',
-                         'docker_container_create',
-                         'docker_container_create_from_compose', 'docker_container_update',
-                         'docker_container_update_from_compose', 'docker_image_list', 'docker_image_delete',
-                         'docker_config_mirror']:
+                         'docker_container_create_from_compose', 'docker_container_update_from_compose',
+                         'docker_image_list', 'docker_image_delete', 'docker_image_update_from_compose']:
                 Tool.query.filter_by(name=name).update({'skill_id': docker_skill.id})
         memory_skill = cls.query.filter_by(name='记忆').first()
         if memory_skill:

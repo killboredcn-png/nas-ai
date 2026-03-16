@@ -7,7 +7,6 @@ import ChatMessageList from './ChatMessageList'
 import ChatInputArea from './ChatInputArea'
 import { authAPI, modelsAPI, chatAPI, chatToolsAPI } from '../../api'
 import { wsService } from '../../utils/websocket'
-import { formatToolResultForDisplay, sanitizeToolDisplayText } from '../../utils/toolDisplay'
 
 function Chat() {
   const location = useLocation()
@@ -176,7 +175,7 @@ function Chat() {
       const hasToolParts = ref?.parts?.length > 0
       const hasTextContent = !!(data.content?.trim())
       const isToolFlowMidway = hasToolParts && !hasTextContent
-      const contentFromComplete = data.content?.trim() || ''
+      const contentFromComplete = (data.content?.trim() || '') + (data.aborted ? '\n\n*（已终止）*' : '')
 
       if (isToolFlowMidway) {
         setIsStreaming(false)
@@ -205,9 +204,12 @@ function Chat() {
                 if (data.content?.includes('系统：当前工具调用轮数超出')) {
                   parts.push({ k: 'text', c: '\n\n系统：当前工具调用轮数超出' })
                 }
+                if (data.aborted) {
+                  parts.push({ k: 'text', c: '\n\n*（已终止）*' })
+                }
                 finalContent = JSON.stringify({ t: 'a', p: parts })
               } else {
-                finalContent = data.content || msg.content || ''
+                finalContent = (data.content || msg.content || '') + (data.aborted ? '\n\n*（已终止）*' : '')
               }
               const hasContent = !!(finalContent?.trim())
               if (!hasContent) return null // 空内容流式消息完成时移除，避免渲染空消息
@@ -220,11 +222,12 @@ function Chat() {
               }
             }
             if (hasPlaceholder && !hasStreamingMsg && msg.id === 'loading-placeholder') {
-              const hasContent = !!(contentFromMsg?.trim())
+              const placeholderContent = contentFromMsg + (data.aborted ? '\n\n*（已终止）*' : '')
+              const hasContent = !!(placeholderContent?.trim())
               if (!hasContent) return null // 标记移除，避免渲染空消息
               return {
                 ...msg,
-                content: contentFromMsg,
+                content: placeholderContent,
                 loading: false,
                 isStreaming: false,
                 message_id: data.message_id
@@ -264,8 +267,6 @@ function Chat() {
       setWaitingForResponse(false)
       setWaitingForContent(false)
 
-      const callingMarkdown = '> 执行中...\n\n'
-
       if (!streamingMessageRef.current) {
         streamingMessageRef.current = {
           id: Date.now(),
@@ -289,8 +290,12 @@ function Chat() {
         ref.content = ''
       }
       const toolPart = {
-        k: 'text',
-        c: callingMarkdown,
+        k: 'tool',
+        tool_name: tool_name,
+        arguments: args || {},
+        status: 'calling',
+        result: null,
+        error: null,
         call_id: effectiveCallId
       }
       ref.parts.push(toolPart)
@@ -307,7 +312,7 @@ function Chat() {
     }
 
     const handleWsToolExecuted = (data) => {
-      const { call_id, tool_name, result, success, session_id, summary, markdown } = data
+      const { call_id, tool_name, result, success, session_id, summary } = data
 
       if (toolCallsRef.current[call_id]) {
         toolCallsRef.current[call_id] = {
@@ -332,28 +337,57 @@ function Chat() {
         }
       }
 
-      let displayContent = markdown || (() => {
-        const text = summary || formatToolResultForDisplay(tool_name, result, success)
-        return `> ${String(text).replace(/\n/g, '\n> ')}\n\n`
-      })()
-      const innerText = displayContent.replace(/^>\s?/gm, '').replace(/\n+$/, '').trim()
-      if (sanitizeToolDisplayText(innerText, tool_name) !== innerText) {
-        displayContent = `> ${sanitizeToolDisplayText(innerText, tool_name)}\n\n`
+      const streamingRef = streamingMessageRef.current
+      const tc = toolCallsRef.current[call_id] || Object.values(toolCallsRef.current).find(
+        t => t.tool_name === tool_name && t.session_id === session_id && t.status === 'calling'
+      )
+      const existingArgs = tc?.arguments || {}
+
+      const toolPartUpdate = {
+        k: 'tool',
+        tool_name,
+        arguments: existingArgs,
+        status: success ? 'completed' : 'failed',
+        result: success ? result : null,
+        error: success ? null : (result?.error || '执行失败'),
+        summary: summary || null,
+        call_id
       }
 
-      const streamingRef = streamingMessageRef.current
+      const resolvePartIdx = (parts) => {
+        let idx = parts.findIndex(p => p.call_id === call_id)
+        if (idx >= 0) return idx
+        const fallbackId = Object.keys(toolCallsRef.current).find(
+          id => toolCallsRef.current[id].tool_name === tool_name &&
+                toolCallsRef.current[id].session_id === session_id &&
+                toolCallsRef.current[id].status === 'calling'
+        )
+        if (fallbackId) {
+          idx = parts.findIndex(p => p.call_id === fallbackId)
+        }
+        return idx
+      }
+
       if (streamingRef?.parts) {
-        const partIdx = streamingRef.parts.findIndex(p => p.call_id === call_id)
+        const partIdx = resolvePartIdx(streamingRef.parts)
         if (partIdx >= 0) {
-          streamingRef.parts[partIdx] = { k: 'text', c: displayContent }
+          const old = streamingRef.parts[partIdx]
+          streamingRef.parts[partIdx] = {
+            ...toolPartUpdate,
+            arguments: old?.arguments || toolPartUpdate.arguments
+          }
         }
       }
 
       setMessages(prev => prev.map(msg => {
-        const partIdx = msg.parts?.findIndex(p => p.call_id === call_id)
-        if (partIdx === undefined || partIdx < 0) return msg
+        const partIdx = resolvePartIdx(msg.parts || [])
+        if (partIdx < 0) return msg
         const newParts = [...(msg.parts || [])]
-        newParts[partIdx] = { k: 'text', c: displayContent }
+        const old = newParts[partIdx]
+        newParts[partIdx] = {
+          ...toolPartUpdate,
+          arguments: old?.arguments || toolPartUpdate.arguments
+        }
         return { ...msg, parts: newParts, loading: false }
       }))
 
@@ -710,6 +744,18 @@ function Chat() {
     }
   }
 
+  // 中止 AI 生成
+  const handleStopGeneration = () => {
+    if (!activeModel || isChatToolSession) return
+    if (!sending && !isStreaming && !waitingForResponse && !waitingForAiAfterTool && !waitingForContent) return
+    try {
+      wsService.abort()
+      message.info('已终止生成')
+    } catch (err) {
+      console.error('终止失败:', err)
+    }
+  }
+
   // 处理点击"新对话"按钮：仅清空当前会话，不创建新会话；用户发送首条消息后由后端创建
   const handleNewChatButtonClick = async () => {
     if (activeSession && messages.length === 0 && !isChatToolSession) {
@@ -803,6 +849,7 @@ function Chat() {
         refreshing={refreshing}
         textareaRef={textareaRef}
         onSendMessage={handleSendMessage}
+        onStopGeneration={handleStopGeneration}
         onNewChatClick={handleNewChatButtonClick}
         onRefresh={handleRefresh}
         onKeyDown={handleKeyDown}

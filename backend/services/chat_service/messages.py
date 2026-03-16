@@ -57,7 +57,7 @@ def save_tool_call_result(
 ) -> None:
     """保存工具调用结果到聊天历史"""
     args = arguments or {}
-    content = {'t': 'tc', 'n': tool_name}
+    content = {'t': 'tc', 'n': tool_name, 'a': args}
     if success:
         content['r'] = result
     else:
@@ -253,7 +253,7 @@ def _do_update_session_title(session_id: int, model_id: int) -> None:
 
 
 def merge_messages_for_display(messages: List[Dict]) -> List[Dict]:
-    """将同一轮 AI 回复合并为单条消息"""
+    """将同一轮 AI 回复合并为单条消息，工具调用输出结构化格式供前端 ToolCallDisplay 渲染"""
     result = []
     i = 0
     while i < len(messages):
@@ -264,7 +264,7 @@ def merge_messages_for_display(messages: List[Dict]) -> List[Dict]:
             result.append(msg)
             i += 1
             continue
-        md_parts = []
+        parts = []
         start_i = i
         while i < len(messages) and messages[i].get('role') == 'assistant':
             m = messages[i]
@@ -273,24 +273,30 @@ def merge_messages_for_display(messages: List[Dict]) -> List[Dict]:
                 try:
                     j = json.loads(c)
                     norm = normalize_tool_call_for_display(j)
-                    md = tool_result_to_markdown(
-                        norm.get('tool_name', ''),
-                        norm.get('result'),
-                        norm.get('error'),
-                        norm.get('summary')
-                    )
-                    md_parts.append(md)
+                    tool_name = norm.get('tool_name', '')
+                    err = norm.get('error')
+                    status = 'failed' if err else 'completed'
+                    parts.append({
+                        'k': 'tool',
+                        'tool_name': tool_name,
+                        'arguments': norm.get('arguments') or {},
+                        'status': status,
+                        'result': norm.get('result'),
+                        'error': err,
+                        'summary': norm.get('summary'),
+                    })
                 except Exception:
                     if c.strip():
-                        md_parts.append(c)
+                        parts.append({'k': 'text', 'c': c})
             else:
                 if c.strip():
-                    md_parts.append(c)
+                    parts.append({'k': 'text', 'c': c})
             i += 1
-        if not md_parts:
+        if not parts:
             continue
         first_msg = messages[start_i]
         extra = {k: v for k, v in first_msg.items() if k not in ('role', 'content')}
-        merged_content = '\n\n'.join(md_parts)
+        # 输出结构化 JSON，与流式消息格式一致，前端用 ToolCallDisplay 渲染
+        merged_content = json.dumps({'t': 'a', 'p': parts}, ensure_ascii=False)
         result.append({'role': 'assistant', 'content': merged_content, **extra})
     return result

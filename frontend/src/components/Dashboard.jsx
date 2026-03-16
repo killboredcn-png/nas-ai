@@ -13,12 +13,13 @@ import {
   DeleteOutlined,
   ClearOutlined,
   UserOutlined,
-  WechatOutlined
+  WechatOutlined,
+  MonitorOutlined
 } from '@ant-design/icons'
-import { Button, Dropdown, message, Popconfirm } from 'antd'
+import { Button, Dropdown, message, Popconfirm, Modal, Progress, Spin } from 'antd'
 import ThemeToggle from './ThemeToggle'
 import './Dashboard.css'
-import { authAPI, chatAPI, chatToolsAPI, modelsAPI } from '../api'
+import { authAPI, chatAPI, chatToolsAPI, modelsAPI, systemAPI } from '../api'
 import logo from '../assets/logo.png'
 
 const MENU_ITEMS = [
@@ -71,6 +72,9 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
   const [activeModel, setActiveModel] = useState(null)
   const [activeSession, setActiveSession] = useState(null)
   const [models, setModels] = useState([])
+  const [resourceModalVisible, setResourceModalVisible] = useState(false)
+  const [resourceStats, setResourceStats] = useState(null)
+  const [resourceLoading, setResourceLoading] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
 
@@ -125,6 +129,29 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
 
   const avatarInputRef = useRef(null)
   const handleAvatarClick = () => avatarInputRef.current?.click()
+  const openResourceModal = async () => {
+    setResourceModalVisible(true)
+    setResourceLoading(true)
+    setResourceStats(null)
+    try {
+      const data = await systemAPI.getStats()
+      setResourceStats(data)
+    } catch (err) {
+      message.error(err.message || '获取资源信息失败')
+      setResourceModalVisible(false)
+    } finally {
+      setResourceLoading(false)
+    }
+  }
+
+  const formatBytes = (bytes) => {
+    if (bytes == null || bytes === 0) return '0 B'
+    const k = 1024
+    const sizes = ['B', 'KB', 'MB', 'GB']
+    const i = Math.floor(Math.log(bytes) / Math.log(k))
+    return `${(bytes / Math.pow(k, i)).toFixed(2)} ${sizes[i]}`
+  }
+
   const handleAvatarChange = async (e) => {
     const file = e.target.files?.[0]
     if (!file) return
@@ -501,6 +528,12 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
               menu={{
                 items: [
                   {
+                    key: 'resource',
+                    icon: <MonitorOutlined />,
+                    label: '资源监控',
+                    onClick: openResourceModal,
+                  },
+                  {
                     key: 'avatar',
                     icon: <UserOutlined />,
                     label: '修改头像',
@@ -537,6 +570,48 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
             <ThemeToggle />
           </div>
         </header>
+
+        <Modal
+          title="资源监控"
+          open={resourceModalVisible}
+          onCancel={() => setResourceModalVisible(false)}
+          footer={null}
+          width={420}
+        >
+          {resourceLoading ? (
+            <div style={{ textAlign: 'center', padding: '32px 0' }}>
+              <Spin size="large" />
+            </div>
+          ) : resourceStats ? (
+            <div style={{ padding: '8px 0' }}>
+              <div style={{ marginBottom: 20 }}>
+                <div style={{ marginBottom: 8, fontWeight: 500 }}>系统内存</div>
+                <Progress percent={resourceStats.memory?.percent ?? 0} status="active" />
+                <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-secondary)' }}>
+                  {formatBytes(resourceStats.memory?.used)} / {formatBytes(resourceStats.memory?.total)}
+                  {' · 可用 '}{formatBytes(resourceStats.memory?.available)}
+                </div>
+              </div>
+              <div style={{ marginBottom: 20 }}>
+                <div style={{ marginBottom: 8, fontWeight: 500 }}>系统 CPU</div>
+                <Progress percent={resourceStats.cpu?.system_percent ?? 0} status="active" />
+              </div>
+              <div style={{ marginBottom: 8 }}>
+                <div style={{ marginBottom: 8, fontWeight: 500 }}>当前项目占用</div>
+                <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
+                  <div>
+                    <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>内存：</span>
+                    <span>{formatBytes(resourceStats.process?.memory_rss)}</span>
+                  </div>
+                  <div>
+                    <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>CPU：</span>
+                    <span>{resourceStats.process?.cpu_percent ?? 0}%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : null}
+        </Modal>
 
         <div className="content-wrapper">
           <div className="content-inner">
