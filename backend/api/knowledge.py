@@ -1,6 +1,6 @@
 """
 知识库 API 模块
-管理 AI 身份配置 (soul.md)、规则 (rules.md)、记忆 (MEMORY.md) 和系统上下文
+管理 AI 身份配置 (soul.md)、规则 (rules.md)、短期记忆 (memory/YYYY-MM-DD.md)、长期记忆（数据库，无 workspace/MEMORY.md）和系统上下文
 """
 import os
 import re
@@ -9,6 +9,12 @@ from app.models.base import db
 from app.models.system_context import SystemContext
 from utils.decorators import login_required
 from utils.logger import logger
+from services.memory_service import (
+    get_long_term_memories_as_markdown,
+    search_long_term_memories_as_markdown,
+    add_long_term_memory,
+    delete_long_term_memory,
+)
 
 knowledge_bp = Blueprint('knowledge', __name__)
 
@@ -17,7 +23,8 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
 WORKSPACE_DIR = os.path.join(PROJECT_ROOT, 'workspace')
 
 # 允许通过 API 访问的 workspace 文件（防止路径遍历）
-ALLOWED_WORKSPACE_FILES = {'soul.md', 'rules.md', 'MEMORY.md'}
+# 长期记忆已迁移至数据库，不再支持 MEMORY.md
+ALLOWED_WORKSPACE_FILES = {'soul.md', 'rules.md'}
 ALLOWED_MEMORY_PATTERN = re.compile(r'^memory/\d{4}-\d{2}-\d{2}\.md$')
 
 
@@ -76,7 +83,7 @@ def list_workspace_files():
         os.makedirs(WORKSPACE_DIR, exist_ok=True)
         memory_dir = os.path.join(WORKSPACE_DIR, 'memory')
         files = []
-        for name in ['soul.md', 'rules.md', 'MEMORY.md']:
+        for name in ['soul.md', 'rules.md']:
             path = os.path.join(WORKSPACE_DIR, name)
             files.append({
                 'path': name,
@@ -100,7 +107,7 @@ def list_workspace_files():
 @knowledge_bp.route('/knowledge/workspace_file', methods=['GET'])
 @login_required
 def get_workspace_file():
-    """获取 workspace 文件内容，path 参数：soul.md、rules.md、MEMORY.md 或 memory/YYYY-MM-DD.md"""
+    """获取 workspace 文件内容，path 参数：soul.md、rules.md 或 memory/YYYY-MM-DD.md"""
     path = request.args.get('path', '').strip()
     if not path or not _is_path_allowed(path):
         return jsonify({'error': '无效的文件路径'}), 400
@@ -301,3 +308,83 @@ def init_knowledge():
         db.session.rollback()
         logger.error(f"初始化知识库失败：{e}")
         return jsonify({'error': f'初始化失败：{str(e)}'}), 500
+
+
+# ========== 长期记忆 API（数据库存储） ==========
+
+@knowledge_bp.route('/knowledge/long_term_memories', methods=['GET'])
+@login_required
+def list_long_term_memories():
+    """获取最近几条长期记忆，组合成 markdown 文档返回"""
+    limit = request.args.get('limit', 10, type=int)
+    limit = min(max(1, limit), 50)
+    try:
+        content = get_long_term_memories_as_markdown(limit=limit)
+        return jsonify({'content': content}), 200
+    except Exception as e:
+        logger.error(f"获取长期记忆失败：{e}")
+        return jsonify({'error': f'获取失败：{str(e)}'}), 500
+
+
+@knowledge_bp.route('/knowledge/long_term_memories/search', methods=['GET'])
+@login_required
+def search_long_term_memories_api():
+    """搜索长期记忆：按关键字或时间范围，返回组合后的 markdown 文档"""
+    keyword = request.args.get('keyword', '').strip() or None
+    start_date = request.args.get('start_date', '').strip() or None
+    end_date = request.args.get('end_date', '').strip() or None
+    limit = request.args.get('limit', 50, type=int)
+    limit = min(max(1, limit), 100)
+    try:
+        content = search_long_term_memories_as_markdown(
+            keyword=keyword,
+            start_date=start_date,
+            end_date=end_date,
+            limit=limit,
+        )
+        return jsonify({'content': content}), 200
+    except Exception as e:
+        logger.error(f"搜索长期记忆失败：{e}")
+        return jsonify({'error': f'搜索失败：{str(e)}'}), 500
+
+
+@knowledge_bp.route('/knowledge/long_term_memories', methods=['POST'])
+@login_required
+def create_long_term_memory():
+    """新增长期记忆"""
+    data = request.get_json()
+    if not data:
+        return jsonify({'error': '请求数据不能为空'}), 400
+    content = (data.get('content') or '').strip()
+    if not content:
+        return jsonify({'error': '记忆内容不能为空'}), 400
+    title = (data.get('title') or '').strip() or None
+    keywords = data.get('keywords')
+    if isinstance(keywords, list):
+        keywords = [str(k).strip() for k in keywords if k]
+    else:
+        keywords = None
+    try:
+        res = add_long_term_memory(content, keywords, title)
+        if not res.get('success'):
+            return jsonify({'error': res.get('error', '添加失败')}), 400
+        return jsonify(res), 201
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"新增长期记忆失败：{e}")
+        return jsonify({'error': f'添加失败：{str(e)}'}), 500
+
+
+@knowledge_bp.route('/knowledge/long_term_memories/<int:memory_id>', methods=['DELETE'])
+@login_required
+def remove_long_term_memory(memory_id: int):
+    """删除长期记忆"""
+    try:
+        res = delete_long_term_memory(memory_id)
+        if not res.get('success'):
+            return jsonify({'error': res.get('error', '删除失败')}), 404
+        return jsonify(res), 200
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"删除长期记忆失败：{e}")
+        return jsonify({'error': f'删除失败：{str(e)}'}), 500

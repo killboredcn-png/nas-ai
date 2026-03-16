@@ -10,7 +10,7 @@ from app.models.base import db
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 _WORKSPACE_DIR = os.path.normpath(os.path.join(_PROJECT_ROOT, 'workspace'))
 
-# 文件操作技能默认 allowed_dirs：workspace 可读写（soul.md、rules.md、MEMORY.md、memory/ 等）
+# 文件操作技能默认 allowed_dirs：workspace 可读写（soul.md、rules.md、memory/ 等，长期记忆已迁移至数据库）
 FILE_SKILL_DEFAULT_ALLOWED_DIRS = f"{_WORKSPACE_DIR} rw"
 
 
@@ -205,6 +205,12 @@ class Skill(db.Model):
                     'required': ['docker_socket']
                 }
             },
+            {
+                'name': '记忆',
+                'slug': 'memory',
+                'description': '长期记忆管理：新增、查询标题、查询、删除记忆片段。记忆会在对话中按关键字和相似度自动加载',
+                'sort_order': 8,
+            },
         ]
 
         try:
@@ -239,7 +245,7 @@ class Skill(db.Model):
         if file_skill:
             for name in ['list_directory', 'read_file', 'write_file', 'move_file', 'create_file', 'create_directory', 'delete_file', 'delete_directory']:
                 Tool.query.filter_by(name=name).update({'skill_id': file_skill.id})
-            # 初始化 allowed_dirs：workspace 可读写（含 soul.md、rules.md、MEMORY.md、memory/）
+            # 初始化 allowed_dirs：workspace 可读写（含 soul.md、rules.md、memory/）
             if not file_skill.config or not file_skill.config.get('allowed_dirs'):
                 file_skill.config = file_skill.config or {}
                 file_skill.config['allowed_dirs'] = FILE_SKILL_DEFAULT_ALLOWED_DIRS
@@ -274,4 +280,8 @@ class Skill(db.Model):
                          'docker_container_update_from_compose', 'docker_image_list', 'docker_image_delete',
                          'docker_config_mirror']:
                 Tool.query.filter_by(name=name).update({'skill_id': docker_skill.id})
+        memory_skill = cls.query.filter_by(name='记忆').first()
+        if memory_skill:
+            for name in ['memory_add', 'memory_query', 'memory_list_titles', 'memory_delete']:
+                Tool.query.filter_by(name=name).update({'skill_id': memory_skill.id})
         db.session.commit()

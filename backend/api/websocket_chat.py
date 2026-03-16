@@ -14,7 +14,6 @@ from app.tools.skill_executor import build_skills_tools_schema
 from utils.logger import logger
 from utils.http_client import post_with_retry
 from config import Config
-from services.chat_service import chat_stream_advanced
 
 import os
 import requests
@@ -144,7 +143,8 @@ def _handle_chat_message(data: Dict[str, Any]):
         # Sequence 计数器，用于保证消息顺序
         sequence_counter = [0]  # 使用列表以便在嵌套函数中修改
         
-        # 使用流式聊天服务
+        # 使用流式聊天服务（延迟导入避免循环依赖）
+        from services.chat_service import chat_stream_advanced
         for event in chat_stream_advanced(
             model_id=model_id,
             message=message,
@@ -344,10 +344,10 @@ def _handle_tool_result(data: Dict[str, Any]):
             if not model:
                 emit('error', {'message': '模型不存在', 'session_id': session_id})
                 return
-            from services.chat_service import _save_tool_call_result
+            from services.chat_service import save_tool_call_result
             if call_id in ACTIVE_CONNECTIONS[sid].get('tool_results', {}):
                 tool_result_data = ACTIVE_CONNECTIONS[sid]['tool_results'][call_id]
-                _save_tool_call_result(
+                save_tool_call_result(
                     session_id=session_id,
                     model_id=model_id,
                     tool_name=tool_result_data['tool_name'],
@@ -368,16 +368,15 @@ def _handle_tool_result(data: Dict[str, Any]):
             # 这里我们手动构建一次 AI 调用，使用与 chat_stream_advanced 相同的逻辑
             
             from services.chat_service import (
-                _get_conversation_history,
-                _load_soul_memory,
-                _load_rules_memory,
-                _load_long_term_memory,
-                _load_recent_daily_memories,
-                _get_system_context,
-                _build_tools_schema
+                get_conversation_history,
+                load_soul_memory,
+                load_rules_memory,
+                load_memories_for_chat,
+                get_system_context,
+                build_tools_schema
             )
             
-            history_messages = _get_conversation_history(
+            history_messages = get_conversation_history(
                 session_id=session_id,
                 limit=20
             )
@@ -400,26 +399,31 @@ def _handle_tool_result(data: Dict[str, Any]):
 
             # 构建消息列表：系统消息 + 历史（不含最后一条 assistant）+ 带 tool_calls 的 assistant + tool 结果
             messages = []
-            soul_memory = _load_soul_memory()
+            soul_memory = load_soul_memory()
             if soul_memory:
                 messages.append({
                     'role': 'system',
                     'content': f"# AI 灵魂记忆\n\n{soul_memory}"
                 })
-            rules_memory = _load_rules_memory()
+            rules_memory = load_rules_memory()
             if rules_memory:
                 messages.append({
                     'role': 'system',
                     'content': f"# AI 沟通规则\n\n{rules_memory}"
                 })
-            long_term = _load_long_term_memory()
-            daily = _load_recent_daily_memories()
-            if long_term or daily:
+            # 使用最后一条用户消息加载记忆
+            last_user_msg = ''
+            for m in reversed(history_messages):
+                if m.get('role') == 'user':
+                    last_user_msg = m.get('content') or ''
+                    break
+            short_term, long_term = load_memories_for_chat(last_user_msg)
+            if short_term or long_term:
                 parts = []
+                if short_term:
+                    parts.append(f"# 短期记忆（近期每日记录）\n\n{short_term}")
                 if long_term:
                     parts.append(f"# 长期记忆\n\n{long_term}")
-                if daily:
-                    parts.append(f"# 近期每日记录\n\n{daily}")
                 if parts:
                     messages.append({
                         'role': 'system',
@@ -427,7 +431,7 @@ def _handle_tool_result(data: Dict[str, Any]):
                     })
             messages.append({
                 'role': 'system',
-                'content': _get_system_context()
+                'content': get_system_context()
             })
 
             messages.extend(history_messages)
@@ -639,8 +643,8 @@ def _handle_tool_result(data: Dict[str, Any]):
                             chat_session.title = message[:10]
                     db.session.commit()
                     # 消息数达到 5 条以上时，由 AI 生成标题（不保存到消息表）
-                    from services.chat_service import _maybe_update_session_title
-                    _maybe_update_session_title(session_id, model_id)
+                    from services.chat_service import maybe_update_session_title
+                    maybe_update_session_title(session_id, model_id)
 
                     logger.info(f"AI 响应已保存 - 会话：{session_id}, 消息 ID: {ai_msg.id}")
 

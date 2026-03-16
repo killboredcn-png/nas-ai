@@ -734,6 +734,61 @@ class Tool(db.Model):
                     'required': ['mirror_urls']
                 }
             },
+            {
+                'name': 'memory_add',
+                'description': '新增一条长期记忆',
+                'category': 'memory',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'title': {'type': 'string', 'description': '可选，分类标题，如：用户偏好'},
+                        'content': {'type': 'string', 'description': '记忆内容'},
+                        'keywords': {'type': 'array', 'items': {'type': 'string'}, 'description': '可选，关键字列表'}
+                    },
+                    'required': ['content']
+                }
+            },
+            {
+                'name': 'memory_list_titles',
+                'description': '查询所有记忆标题，返回分类标题及数量',
+                'category': 'memory',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {},
+                    'required': []
+                }
+            },
+            {
+                'name': 'memory_query',
+                'description': '查询长期记忆，支持关键字和时间范围',
+                'category': 'memory',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'keyword': {'type': 'string', 'description': '搜索关键字'},
+                        'start_date': {'type': 'string', 'description': '开始日期 YYYY-MM-DD'},
+                        'end_date': {'type': 'string', 'description': '结束日期 YYYY-MM-DD'},
+                        'limit': {'type': 'integer', 'description': '返回数量', 'default': 20}
+                    },
+                    'required': []
+                }
+            },
+            {
+                'name': 'memory_delete',
+                'description': '删除指定 ID 的长期记忆',
+                'category': 'memory',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'memory_id': {'type': 'integer', 'description': '记忆 ID'}
+                    },
+                    'required': ['memory_id']
+                }
+            },
         ]
 
         # 检查表是否存在

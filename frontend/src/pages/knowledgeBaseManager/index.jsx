@@ -13,7 +13,8 @@ import {
   Typography,
   Empty,
   Spin,
-  Select
+  Select,
+  DatePicker
 } from 'antd'
 import {
   EditOutlined,
@@ -25,56 +26,19 @@ import {
   SettingOutlined,
   BookOutlined
 } from '@ant-design/icons'
-import './index.css'
+import './KnowledgeBaseManager.css'
 import MarkdownRenderer from '../../components/MarkdownRenderer'
+import { knowledgeAPI } from '../../api'
 
 const { Title } = Typography
 const { TextArea } = Input
 
-const API_BASE = '/api'
-
-async function request(url, options = {}) {
-  const defaultOptions = {
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-  }
-
-  const response = await fetch(url, { ...defaultOptions, ...options })
-  const contentType = response.headers.get('content-type') || ''
-  let data
-  try {
-    if (contentType.includes('application/json')) {
-      data = await response.json()
-    } else {
-      const text = await response.text()
-      if (text && text.trim().startsWith('<')) {
-        throw new Error('接口返回了 HTML 而非 JSON，请确认后端服务已正确启动且 API 路由正常')
-      }
-      try {
-        data = JSON.parse(text)
-      } catch {
-        throw new Error(text?.slice(0, 100) || '解析响应失败')
-      }
-    }
-  } catch (err) {
-    if (err.message?.includes('HTML') || err.message?.includes('接口返回')) throw err
-    throw new Error(err.message || '解析响应失败')
-  }
-
-  if (!response.ok) {
-    throw new Error(data?.error || '请求失败')
-  }
-
-  return data
-}
-
-// workspace 文件配置
+// workspace 文件配置（短期记忆用 memory/YYYY-MM-DD.md）
 const WORKSPACE_FILE_TABS = [
   { key: 'soul', path: 'soul.md', label: 'AI 身份', icon: FileTextOutlined },
   { key: 'rules', path: 'rules.md', label: '沟通规则', icon: BookOutlined },
-  { key: 'memory', path: 'MEMORY.md', label: '长期记忆', icon: BookOutlined },
+  { key: 'short_term', path: '', label: '短期记忆', icon: BookOutlined },
+  { key: 'long_term', path: '', label: '长期记忆', icon: BookOutlined },
 ]
 
 function KnowledgeBaseManager() {
@@ -88,9 +52,17 @@ function KnowledgeBaseManager() {
   const [editingFile, setEditingFile] = useState(false)
   const [savingFile, setSavingFile] = useState(false)
 
-  // 每日记忆：可选编辑 memory/YYYY-MM-DD.md，默认 MEMORY.md
-  const [dailyMemoryPath, setDailyMemoryPath] = useState('MEMORY.md')
-  const [dailyMemoryOptions, setDailyMemoryOptions] = useState([])
+  // 短期记忆：memory/YYYY-MM-DD.md，可选日期
+  const [shortTermPath, setShortTermPath] = useState('')
+  const [shortTermOptions, setShortTermOptions] = useState([])
+
+  // 长期记忆（数据库，以 markdown 文档形式展示）
+  const [longTermMarkdown, setLongTermMarkdown] = useState('')
+  const [memorySearchKeyword, setMemorySearchKeyword] = useState('')
+  const [memorySearchStartDate, setMemorySearchStartDate] = useState(null)
+  const [memorySearchEndDate, setMemorySearchEndDate] = useState(null)
+  const [memoryModalVisible, setMemoryModalVisible] = useState(false)
+  const [memoryForm] = Form.useForm()
 
   // 系统上下文
   const [contexts, setContexts] = useState([])
@@ -102,17 +74,20 @@ function KnowledgeBaseManager() {
   const getCurrentPath = () => {
     if (activeTab === 'soul') return 'soul.md'
     if (activeTab === 'rules') return 'rules.md'
-    if (activeTab === 'memory') return dailyMemoryPath
+    if (activeTab === 'short_term') return shortTermPath || ''
     return 'soul.md'
   }
 
   // 加载 workspace 文件列表
   const loadWorkspaceFiles = async () => {
     try {
-      const data = await request(`${API_BASE}/knowledge/workspace_files`)
+      const data = await knowledgeAPI.getWorkspaceFiles()
       setWorkspaceFiles(data.files || [])
       const daily = (data.files || []).filter(f => f.path.startsWith('memory/'))
-      setDailyMemoryOptions(daily)
+      setShortTermOptions(daily)
+      if (!shortTermPath && daily.length > 0) {
+        setShortTermPath(daily[0].path)
+      }
     } catch (err) {
       console.error('加载 workspace 文件列表失败:', err)
       message.error(err.message || '加载失败')
@@ -122,9 +97,10 @@ function KnowledgeBaseManager() {
   // 加载当前文件内容
   const loadCurrentFile = async () => {
     const path = getCurrentPath()
+    if (!path) return
     setLoading(true)
     try {
-      const data = await request(`${API_BASE}/knowledge/workspace_file?path=${encodeURIComponent(path)}`)
+      const data = await knowledgeAPI.getWorkspaceFile(path)
       setCurrentFileContent(data.content ?? '')
       setCurrentFilePath(path)
     } catch (err) {
@@ -137,28 +113,83 @@ function KnowledgeBaseManager() {
   }
 
   useEffect(() => {
-    if (['soul', 'rules', 'memory'].includes(activeTab)) {
+    if (['soul', 'rules', 'short_term'].includes(activeTab)) {
       loadWorkspaceFiles()
     }
   }, [activeTab])
 
   useEffect(() => {
-    if (['soul', 'rules', 'memory'].includes(activeTab)) {
+    if (['soul', 'rules', 'short_term'].includes(activeTab)) {
       loadCurrentFile()
+    } else if (activeTab === 'long_term') {
+      loadRecentLongTermMemories()
     } else {
       loadContexts()
     }
-  }, [activeTab, dailyMemoryPath])
+  }, [activeTab, shortTermPath])
+
+  // 加载最近几条长期记忆
+  const loadRecentLongTermMemories = async () => {
+    setLoading(true)
+    try {
+      const data = await knowledgeAPI.getLongTermMemories(10)
+      setLongTermMarkdown(data.content || '')
+    } catch (err) {
+      console.error('加载长期记忆失败:', err)
+      message.error(err.message || '加载失败')
+      setLongTermMarkdown('')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // 搜索长期记忆
+  const searchLongTermMemories = async () => {
+    setLoading(true)
+    try {
+      const data = await knowledgeAPI.searchLongTermMemories({
+        keyword: memorySearchKeyword || undefined,
+        start_date: memorySearchStartDate ? memorySearchStartDate.format('YYYY-MM-DD') : undefined,
+        end_date: memorySearchEndDate ? memorySearchEndDate.format('YYYY-MM-DD') : undefined,
+        limit: 50
+      })
+      setLongTermMarkdown(data.content || '')
+    } catch (err) {
+      console.error('搜索长期记忆失败:', err)
+      message.error(err.message || '搜索失败')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const openMemoryModal = () => {
+    memoryForm.resetFields()
+    setMemoryModalVisible(true)
+  }
+
+  const saveMemory = async () => {
+    try {
+      const values = await memoryForm.validateFields()
+      await knowledgeAPI.createLongTermMemory({
+        title: values.title || undefined,
+        content: values.content,
+        keywords: values.keywords ? values.keywords.split(/[,，\s]+/).filter(Boolean) : undefined
+      })
+      message.success('已添加记忆')
+      setMemoryModalVisible(false)
+      loadRecentLongTermMemories()
+    } catch (err) {
+      console.error('添加记忆失败:', err)
+      message.error(err.message || '添加失败')
+    }
+  }
 
   // 保存当前文件
   const saveCurrentFile = async () => {
     const path = getCurrentPath()
     setSavingFile(true)
     try {
-      await request(`${API_BASE}/knowledge/workspace_file`, {
-        method: 'PUT',
-        body: JSON.stringify({ path, content: currentFileContent ?? '' })
-      })
+      await knowledgeAPI.updateWorkspaceFile(path, currentFileContent ?? '')
       message.success('已保存')
       setEditingFile(false)
       loadWorkspaceFiles()
@@ -174,7 +205,7 @@ function KnowledgeBaseManager() {
   const loadContexts = async () => {
     setLoading(true)
     try {
-      const data = await request(`${API_BASE}/knowledge/contexts`)
+      const data = await knowledgeAPI.getContexts()
       setContexts(data.contexts || [])
     } catch (err) {
       console.error('加载系统上下文失败:', err)
@@ -201,15 +232,11 @@ function KnowledgeBaseManager() {
   const saveContext = async () => {
     try {
       const values = await contextForm.validateFields()
-      const url = editingContext
-        ? `${API_BASE}/knowledge/contexts/${editingContext.id}`
-        : `${API_BASE}/knowledge/contexts`
-      const method = editingContext ? 'PUT' : 'POST'
-
-      await request(url, {
-        method,
-        body: JSON.stringify(values)
-      })
+      if (editingContext) {
+        await knowledgeAPI.updateContext(editingContext.id, values)
+      } else {
+        await knowledgeAPI.createContext(values)
+      }
       message.success(editingContext ? '配置已更新' : '配置已创建')
       setContextModalVisible(false)
       loadContexts()
@@ -225,9 +252,7 @@ function KnowledgeBaseManager() {
       content: '确定要删除这条配置吗？',
       onOk: async () => {
         try {
-          await request(`${API_BASE}/knowledge/contexts/${id}`, {
-            method: 'DELETE'
-          })
+          await knowledgeAPI.deleteContext(id)
           message.success('配置已删除')
           loadContexts()
         } catch (err) {
@@ -240,9 +265,7 @@ function KnowledgeBaseManager() {
 
   const toggleContext = async (id) => {
     try {
-      const data = await request(`${API_BASE}/knowledge/contexts/${id}/toggle`, {
-        method: 'POST'
-      })
+      const data = await knowledgeAPI.toggleContext(id)
       message.success(data.context.is_active ? '已启用' : '已禁用')
       loadContexts()
     } catch (err) {
@@ -309,87 +332,131 @@ function KnowledgeBaseManager() {
     }
   ]
 
-  const renderWorkspaceFileTab = (tabKey) => (
-    <div className="soul-tab">
-      <div className="tab-header">
-        <Title level={4}>
-          {WORKSPACE_FILE_TABS.find(t => t.key === tabKey)?.label || ''}
-          {' '}({currentFilePath})
-        </Title>
-        <Space>
-          {tabKey === 'memory' && (
-            <Select
-              value={dailyMemoryPath}
-              onChange={setDailyMemoryPath}
-              style={{ width: 200 }}
-              placeholder="选择文件"
-              options={[
-                { value: 'MEMORY.md', label: 'MEMORY.md（长期记忆）' },
-                ...dailyMemoryOptions.map(f => ({ value: f.path, label: f.path }))
-              ]}
-            />
-          )}
-          {!editingFile ? (
-            <Button
-              type="primary"
-              icon={<EditOutlined />}
-              onClick={() => setEditingFile(true)}
-            >
-              编辑
-            </Button>
-          ) : (
-            <>
-              <Button
-                type="primary"
-                icon={<SaveOutlined />}
-                loading={savingFile}
-                onClick={saveCurrentFile}
-              >
-                保存
+  const renderWorkspaceFileTab = (tabKey) => {
+    if (tabKey === 'long_term') {
+      return (
+        <div className="soul-tab">
+          <div className="tab-header">
+            <Title level={4}>长期记忆（数据库存储）</Title>
+            <Space wrap>
+              <Button type="primary" icon={<PlusOutlined />} onClick={openMemoryModal}>
+                新增记忆
               </Button>
-              <Button
-                onClick={() => {
-                  setEditingFile(false)
-                  loadCurrentFile()
-                }}
-              >
-                取消
+              <Button icon={<ReloadOutlined />} onClick={loadRecentLongTermMemories}>
+                刷新
               </Button>
-            </>
-          )}
-          <Button
-            icon={<ReloadOutlined />}
-            onClick={() => loadCurrentFile()}
-          >
-            刷新
-          </Button>
-        </Space>
-      </div>
-      <div className="soul-content">
-        {loading ? (
-          <div className="loading-wrapper">
-            <Spin size="large" />
+            </Space>
           </div>
-        ) : editingFile ? (
-          <TextArea
-            value={currentFileContent ?? ''}
-            onChange={(e) => setCurrentFileContent(e.target.value ?? '')}
-            rows={30}
-            className="soul-textarea"
-            placeholder="编辑内容（可为空）..."
-          />
-        ) : (
-          <div className="soul-preview">
-            {(currentFileContent ?? '').trim() ? (
-              <MarkdownRenderer content={currentFileContent} />
+          <div style={{ marginBottom: 16 }}>
+            <Space wrap>
+              <Input
+                placeholder="关键字搜索（支持 RAG 相似度）"
+                value={memorySearchKeyword}
+                onChange={(e) => setMemorySearchKeyword(e.target.value)}
+                style={{ width: 220 }}
+                allowClear
+              />
+              <DatePicker
+                placeholder="开始日期"
+                value={memorySearchStartDate}
+                onChange={setMemorySearchStartDate}
+                style={{ width: 140 }}
+              />
+              <DatePicker
+                placeholder="结束日期"
+                value={memorySearchEndDate}
+                onChange={setMemorySearchEndDate}
+                style={{ width: 140 }}
+              />
+              <Button type="primary" onClick={searchLongTermMemories}>
+                搜索
+              </Button>
+              <Button onClick={() => { setMemorySearchKeyword(''); setMemorySearchStartDate(null); setMemorySearchEndDate(null); loadRecentLongTermMemories() }}>
+                重置
+              </Button>
+            </Space>
+          </div>
+          <div className="soul-content">
+            {loading ? (
+              <div className="loading-wrapper"><Spin size="large" /></div>
+            ) : longTermMarkdown ? (
+              <div className="soul-preview">
+                <MarkdownRenderer content={longTermMarkdown} />
+              </div>
             ) : (
-              <div className="empty-file-hint">（暂无内容，可点击编辑添加）</div>
+              <div className="empty-file-hint">暂无长期记忆，可点击「新增记忆」添加</div>
             )}
           </div>
-        )}
+        </div>
+      )
+    }
+    return (
+      <div className="soul-tab">
+        <div className="tab-header">
+          <Title level={4}>
+            {WORKSPACE_FILE_TABS.find(t => t.key === tabKey)?.label || ''}
+            {tabKey === 'short_term' && shortTermPath && ` (${shortTermPath})`}
+            {!['short_term', 'long_term'].includes(tabKey) && ` (${currentFilePath})`}
+          </Title>
+          <Space>
+            {tabKey === 'short_term' && (
+              <Select
+                value={shortTermPath}
+                onChange={setShortTermPath}
+                style={{ width: 200 }}
+                placeholder="选择日期文件"
+                options={shortTermOptions.map(f => ({ value: f.path, label: f.path }))}
+              />
+            )}
+            {!['long_term'].includes(tabKey) && (
+              <>
+                {!editingFile ? (
+                  <Button type="primary" icon={<EditOutlined />} onClick={() => setEditingFile(true)} disabled={!getCurrentPath()}>
+                    编辑
+                  </Button>
+                ) : (
+                  <>
+                    <Button type="primary" icon={<SaveOutlined />} loading={savingFile} onClick={saveCurrentFile}>
+                      保存
+                    </Button>
+                    <Button onClick={() => { setEditingFile(false); loadCurrentFile() }}>
+                      取消
+                    </Button>
+                  </>
+                )}
+                <Button icon={<ReloadOutlined />} onClick={loadCurrentFile} disabled={!getCurrentPath()}>
+                  刷新
+                </Button>
+              </>
+            )}
+          </Space>
+        </div>
+        <div className="soul-content">
+          {tabKey === 'short_term' && !shortTermPath ? (
+            <div className="empty-file-hint">请先选择日期文件，或通过 AI 对话编辑 memory/YYYY-MM-DD.md 创建</div>
+          ) : loading ? (
+            <div className="loading-wrapper"><Spin size="large" /></div>
+          ) : editingFile ? (
+            <TextArea
+              value={currentFileContent ?? ''}
+              onChange={(e) => setCurrentFileContent(e.target.value ?? '')}
+              rows={30}
+              className="soul-textarea"
+              placeholder="编辑内容（可为空）..."
+            />
+          ) : (
+            <div className="soul-preview">
+              {(currentFileContent ?? '').trim() ? (
+                <MarkdownRenderer content={currentFileContent} />
+              ) : (
+                <div className="empty-file-hint">（暂无内容，可点击编辑添加）</div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
-    </div>
-  )
+    )
+  }
 
   const tabItems = [
     ...WORKSPACE_FILE_TABS.map(tab => ({
@@ -490,6 +557,38 @@ function KnowledgeBaseManager() {
             rules={[{ required: true, message: '请输入配置值' }]}
           >
             <Input placeholder="例如：/volume1/downloads" />
+          </Form.Item>
+        </Form>
+      </Modal>
+
+      <Modal
+        title="新增长期记忆"
+        open={memoryModalVisible}
+        onOk={saveMemory}
+        onCancel={() => setMemoryModalVisible(false)}
+        width={560}
+      >
+        <Form form={memoryForm} layout="vertical">
+          <Form.Item
+            label="分类标题（可选）"
+            name="title"
+            extra="如：用户偏好、游戏模式。多个片段可共用同一分类"
+          >
+            <Input placeholder="例如：用户偏好" />
+          </Form.Item>
+          <Form.Item
+            label="记忆内容"
+            name="content"
+            rules={[{ required: true, message: '请输入记忆内容' }]}
+          >
+            <TextArea rows={4} placeholder="要记住的重要信息、用户偏好、经验总结等" />
+          </Form.Item>
+          <Form.Item
+            label="关键字（可选）"
+            name="keywords"
+            extra="逗号分隔，用于检索匹配。不填则自动从内容提取"
+          >
+            <Input placeholder="例如：TMDB, 偏好, 游戏" />
           </Form.Item>
         </Form>
       </Modal>

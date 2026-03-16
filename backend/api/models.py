@@ -9,7 +9,6 @@ from flask import Blueprint, request, jsonify
 from app.models.ai_model import AIModel
 from app.models.chat_message import ChatMessage
 from app.models.base import db
-from services.chat_service import merge_messages_for_display
 from utils.decorators import login_required
 from utils.logger import logger
 from utils.errors import NotFoundError, ValidationError
@@ -170,6 +169,7 @@ def switch_model(model_id: int):
     ).all()
     
     msg_list = [msg.to_dict() for msg in messages]
+    from services.chat_service import merge_messages_for_display
     merged = merge_messages_for_display(msg_list)
     return jsonify({
         'model': model.to_dict(),

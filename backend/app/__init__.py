@@ -23,7 +23,7 @@ from app.models.chat_tool_user import ChatToolUser
 from app.models.plan_task import PlanTask
 
 from utils.logger import info
-from utils.errors import handle_api_error, handle_exception
+from utils.errors import handle_exception
 
 
 def create_app() -> Flask:
@@ -52,7 +52,7 @@ def create_app() -> Flask:
     db.init_app(app)
 
     # 只注册500错误处理器，404由路由捕获处理
-    app.register_error_handler(500, lambda e: ({'error': '服务器内部错误'}, 500))
+    app.register_error_handler(500, handle_exception)
 
     # 创建数据库表并初始化
     with app.app_context():
@@ -179,6 +179,13 @@ def create_app() -> Flask:
                         db.session.rollback()
                         info(f'plan_task 迁移 scheduled_time 可空失败: {ex}')
 
+            # 迁移：long_term_memory 添加 title 字段
+            if inspector.has_table('long_term_memory'):
+                ltm_cols = [c['name'] for c in inspector.get_columns('long_term_memory')]
+                if 'title' not in ltm_cols:
+                    db.session.execute(text('ALTER TABLE long_term_memory ADD COLUMN title VARCHAR(200)'))
+                    db.session.commit()
+
             # 迁移：plan_task 移除 chat_tool_id（若存在）
             if inspector.has_table('plan_task'):
                 pt_cols = [c['name'] for c in inspector.get_columns('plan_task')]
@@ -239,7 +246,7 @@ def create_app() -> Flask:
         except Exception as e:
             info(f"初始化技能跳过：{e}")
 
-    # 初始化 workspace（若 soul.md、rules.md、MEMORY.md 不存在则创建默认文件）
+    # 初始化 workspace（若 soul.md、rules.md 不存在则创建默认文件，长期记忆已迁移至数据库）
     project_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
     workspace_dir = os.path.join(project_root, 'workspace')
     try:
@@ -247,6 +254,16 @@ def create_app() -> Flask:
         init_workspace_if_needed(workspace_dir)
     except Exception as e:
         info(f"初始化 workspace 跳过：{e}")
+
+    # 将 defaults/MEMORY.md 导入长期记忆数据库（仅当表为空时）
+    with app.app_context():
+        try:
+            from services.memory_service import init_long_term_memory_from_defaults
+            n = init_long_term_memory_from_defaults()
+            if n > 0:
+                info(f"已从 defaults/MEMORY.md 导入 {n} 条长期记忆")
+        except Exception as e:
+            info(f"导入 defaults/MEMORY.md 到长期记忆跳过：{e}")
 
     # 注册蓝图（knowledge 需在 catch-all 之前注册）
     app.register_blueprint(test.test_bp)

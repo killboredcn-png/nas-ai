@@ -493,6 +493,12 @@
   margin-right: auto;
 }
 
+.input-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .input-controls {
   display: flex;
   gap: 12px;
@@ -549,6 +555,17 @@
 }
 
 .new-chat-btn:hover {
+  background: var(--hover-bg);
+  border-color: var(--text-tertiary);
+}
+
+.refresh-btn {
+  background: var(--bg-tertiary);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
+}
+
+.refresh-btn:hover:not(:disabled) {
   background: var(--hover-bg);
   border-color: var(--text-tertiary);
 }

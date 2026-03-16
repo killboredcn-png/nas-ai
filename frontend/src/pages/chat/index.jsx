@@ -1,21 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
-import { Button, message } from 'antd'
-import {
-  SendOutlined,
-  BulbOutlined,
-  ReadOutlined,
-  ToolOutlined,
-  FileTextOutlined,
-  EditOutlined,
-} from '@ant-design/icons'
-import logo from '../../assets/logo.png'
+import { message } from 'antd'
 import './Chat.css'
-import MarkdownRenderer from '../../components/MarkdownRenderer'
-import AssistantMessageContent from '../../components/AssistantMessageContent'
-import { modelsAPI, chatAPI } from '../../api'
+import ChatWelcome from './ChatWelcome'
+import ChatMessageList from './ChatMessageList'
+import ChatInputArea from './ChatInputArea'
+import { authAPI, modelsAPI, chatAPI, chatToolsAPI } from '../../api'
 import { wsService } from '../../utils/websocket'
-import ConnectionStatus from '../../components/ConnectionStatus'
 import { formatToolResultForDisplay, sanitizeToolDisplayText } from '../../utils/toolDisplay'
 
 function Chat() {
@@ -29,8 +20,8 @@ function Chat() {
   const [inputMessage, setInputMessage] = useState('')
   const [sending, setSending] = useState(false)
   const [isComposing, setIsComposing] = useState(false)
-  const [wsConnected, setWsConnected] = useState(false)
   const [userAvatar, setUserAvatar] = useState(null)
+  const [refreshing, setRefreshing] = useState(false)
 
   // 流式响应状态
   const [isStreaming, setIsStreaming] = useState(false)
@@ -44,10 +35,10 @@ function Chat() {
   const messagesEndRef = useRef(null)
   const textareaRef = useRef(null)
   const streamingMessageRef = useRef(null)
-  const streamStartTimeRef = useRef(null)
   const toolCallsRef = useRef({})  // 存储工具调用信息
   const activeModelRef = useRef(null)  // 保存 activeModel 的最新值，避免闭包问题
   const sessionReceivedRef = useRef(false)  // 是否已从 Dashboard 收到会话，避免 fetchActiveModel 覆盖用户选择的模型
+  const newSessionFromStateRef = useRef(false)  // 是否刚从路由 state 收到新会话，避免 chatNeedSession 用旧会话覆盖
 
   // 同步更新 activeModelRef
   useEffect(() => {
@@ -68,7 +59,6 @@ function Chat() {
     const initWebSocket = async () => {
       try {
         await wsService.connect()
-        setWsConnected(true)
       } catch (err) {
         console.error('WebSocket 连接失败:', err)
         message.warning('实时连接失败，请刷新页面重试')
@@ -112,7 +102,6 @@ function Chat() {
 
     const handleWsResponseStart = (data) => {
       setIsStreaming(true)
-      streamStartTimeRef.current = Date.now()
 
       // 如果是二次响应（工具调用后的继续响应），不创建新消息
       if (data.is_continuation) {
@@ -385,10 +374,6 @@ function Chat() {
       setWaitingForContent(false)
     }
 
-    const handleWsDisconnected = () => {
-      setWsConnected(false)
-    }
-
     wsService.on('message:saved', handleWsMessageSaved)
     wsService.on('response:start', handleWsResponseStart)
     wsService.on('response:chunk', handleWsResponseChunk)
@@ -396,7 +381,6 @@ function Chat() {
     wsService.on('tool:call', handleWsToolCall)
     wsService.on('tool:executed', handleWsToolExecuted)
     wsService.on('error', handleWsError)
-    wsService.on('disconnected', handleWsDisconnected)
 
     return () => {
       wsService.off('message:saved', handleWsMessageSaved)
@@ -406,7 +390,6 @@ function Chat() {
       wsService.off('tool:call', handleWsToolCall)
       wsService.off('tool:executed', handleWsToolExecuted)
       wsService.off('error', handleWsError)
-      wsService.off('disconnected', handleWsDisconnected)
     }
   }, [])
 
@@ -457,6 +440,7 @@ function Chat() {
   useEffect(() => {
     const state = location.state
     if (state?.newSession) {
+      newSessionFromStateRef.current = true
       setActiveSession(state.newSession)
       if (state.newSessionModel) {
         sessionReceivedRef.current = true
@@ -474,8 +458,7 @@ function Chat() {
     // 获取用户头像
     const fetchUserAvatar = async () => {
       try {
-        const res = await fetch('/api/auth/check')
-        const data = await res.json()
+        const data = await authAPI.check()
         if (data.authenticated && data.user) {
           setUserAvatar(data.user.avatar_url)
         }
@@ -532,8 +515,12 @@ function Chat() {
     window.addEventListener('newChat', handleNewChatEvent)
 
     // 挂载时请求 Dashboard 恢复当前会话（解决从其他页面返回聊天时模型被 is_active 覆盖的问题）
-    if (location.pathname.includes('/chat')) {
+    // 若刚从路由 state 收到新会话，不触发 chatNeedSession，避免 Dashboard 用旧会话覆盖
+    if (location.pathname.includes('/chat') && !newSessionFromStateRef.current) {
       window.dispatchEvent(new CustomEvent('chatNeedSession'))
+    }
+    if (newSessionFromStateRef.current) {
+      newSessionFromStateRef.current = false
     }
 
     window.addEventListener('switchChatModel', handleSwitchModel)
@@ -701,15 +688,68 @@ function Chat() {
     }
   }
 
-  // 处理点击"新对话"按钮，检查当前会话是否有内容
-  const handleNewChatButtonClick = () => {
+  // 刷新会话列表和当前会话消息
+  const handleRefresh = async () => {
+    if (refreshing) return
+    setRefreshing(true)
+    try {
+      // 刷新 Dashboard 的会话列表
+      window.dispatchEvent(new CustomEvent('refreshSessions'))
+      // 刷新当前会话的消息列表
+      if (activeSession?.source === 'chat_tool' && activeSession?.id) {
+        const data = await chatToolsAPI.getSessionMessages(activeSession.id)
+        setMessages(data.messages || [])
+      } else if (activeSession?.id) {
+        const data = await chatAPI.getSessionMessages(activeSession.id)
+        setMessages(data.messages || [])
+      } else if (activeModel?.id) {
+        const data = await chatAPI.getMessages(activeModel.id)
+        setMessages(data.messages || [])
+      }
+      message.success('已刷新')
+    } catch (err) {
+      console.error('刷新失败:', err)
+      message.error('刷新失败')
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
+  // 处理点击"新对话"按钮：创建新会话（与 Dashboard 新会话一致），避免消息被算入旧会话
+  const handleNewChatButtonClick = async () => {
     // 如果当前会话没有内容，不执行任何操作，避免创建多余的空会话
-    // 判断条件：已经有活跃会话 且 消息列表为空，说明刚创建的新会话还没有内容
     if (activeSession && messages.length === 0) {
       message.info('当前会话暂无内容，请先发送消息或点击"新对话"按钮前的对话')
       return
     }
-    handleNewChat(null)
+    try {
+      let model = activeModelRef.current || activeModel
+      if (!model?.id) {
+        const { model: active } = await modelsAPI.getActive()
+        if (!active) {
+          message.warning('请先在模型配置中激活一个模型')
+          return
+        }
+        model = active
+        setActiveModel(active)
+      }
+      const data = await chatAPI.createSession(model.id)
+      const session = data.session
+      sessionReceivedRef.current = true
+      setActiveSession(session)
+      setMessages([])
+      setIsStreaming(false)
+      setWaitingForResponse(false)
+      setWaitingForContent(false)
+      streamingMessageRef.current = null
+      toolCallsRef.current = {}
+      window.dispatchEvent(new CustomEvent('newChat', { detail: { session, model } }))
+      window.dispatchEvent(new CustomEvent('refreshSessions'))
+      message.success('新会话已创建')
+    } catch (err) {
+      console.error('创建新会话失败:', err)
+      message.error('创建失败，请重试')
+    }
   }
 
   const handleKeyDown = (e) => {
@@ -727,13 +767,6 @@ function Chat() {
     setIsComposing(false)
   }
 
-  const suggestionCards = [
-    { icon: <BulbOutlined />, text: '帮我分析一下存储使用情况' },
-    { icon: <ReadOutlined />, text: '生成一份系统健康报告' },
-    { icon: <ToolOutlined />, text: '如何优化系统性能？' },
-    { icon: <FileTextOutlined />, text: '文件管理最佳实践' },
-  ]
-
   if (!activeModel) {
     return (
       <div className="chat-no-model">
@@ -748,134 +781,43 @@ function Chat() {
     <div className="chat-container">
       <div className="messages-container">
         {messages.length === 0 ? (
-          <div className="welcome-screen">
-            <img src={logo} alt="NAS AI" className="welcome-logo" />
-            <h1>NAS AI</h1>
-            <p className="welcome-subtitle">智能存储管理系统</p>
-            <p className="welcome-text">
-              当前模型：<strong>{activeModel.name}</strong>
-              {isChatToolSession && (
-                <span className="chat-tool-badge"> · 聊天工具会话（仅查看）</span>
-              )}
-            </p>
-            <div className="connection-status-wrapper">
-              <ConnectionStatus />
-            </div>
-            <div className="suggestion-cards">
-              {suggestionCards.map((card, index) => (
-                <div
-                  key={index}
-                  className="suggestion-card"
-                  onClick={() => setInputMessage(card.text)}
-                >
-                  <span className="suggestion-icon">{card.icon}</span>
-                  <p>{card.text}</p>
-                </div>
-              ))}
-            </div>
-          </div>
+          <ChatWelcome
+            activeModel={activeModel}
+            isChatToolSession={isChatToolSession}
+            onSuggestionClick={setInputMessage}
+          />
         ) : (
-          <div className="messages-list">
-            {messages.map((msg, msgIndex) => (
-              <div key={msg.id} className={`message ${msg.role}`}>
-                <div className="message-avatar">
-                  {msg.role === 'user' ? (
-                    <img
-                      src={userAvatar || '/default-user-avatar.png'}
-                      alt="User"
-                      className="user-avatar-img"
-                    />
-                  ) : (
-                    <img
-                      src={activeModel?.avatar_url || '/default-model-avatar.png'}
-                      alt=""
-                      className="model-avatar-img"
-                    />
-                  )}
-                </div>
-                <div className="message-content">
-                  <div className="message-role">
-                    {msg.role === 'user' ? (
-                      <>
-                        {isChatToolSession && activeSession?.chat_tool_name && (
-                          <span className="message-chat-tool-tag">{activeSession.chat_tool_name}</span>
-                        )}
-                        {msg.platform_user_name || '你'}
-                      </>
-                    ) : (
-                      activeModel?.name
-                    )}
-                  </div>
-                  <div className="message-text">
-                    {msg.role === 'user' ? (
-                      msg.content
-                    ) : msg.role === 'assistant' ? (
-                      <>
-                        <AssistantMessageContent
-                          content={msg.parts ? JSON.stringify({ t: 'a', p: msg.parts }) : (msg.content ?? '')}
-                          isStreaming={msg.isStreaming}
-                        />
-                        {(() => {
-                          const isLastMessage = msgIndex === messages.length - 1
-                          const showLoading = isLastMessage && (waitingForContent || waitingForAiAfterTool)
-                          return showLoading ? (
-                            <div className="typing-indicator">
-                              <span></span>
-                              <span></span>
-                              <span></span>
-                            </div>
-                          ) : null
-                        })()}
-                      </>
-                    ) : null}
-                  </div>
-                  <div className="message-time">
-                    {new Date(msg.created_at).toLocaleString('zh-CN')}
-                  </div>
-                </div>
-              </div>
-            ))}
-            <div ref={messagesEndRef} />
-          </div>
+          <ChatMessageList
+            messages={messages}
+            activeModel={activeModel}
+            userAvatar={userAvatar}
+            isChatToolSession={isChatToolSession}
+            activeSession={activeSession}
+            waitingForContent={waitingForContent}
+            waitingForAiAfterTool={waitingForAiAfterTool}
+            messagesEndRef={messagesEndRef}
+          />
         )}
       </div>
 
-      <div className="input-area">
-        <div className="input-header">
-          {!isChatToolSession && (
-            <Button
-              className="new-chat-btn"
-              icon={<EditOutlined />}
-              onClick={handleNewChatButtonClick}
-            >
-              新对话
-            </Button>
-          )}
-          <ConnectionStatus />
-        </div>
-
-        <div className="input-wrapper" onClick={() => textareaRef.current?.focus()}>
-          <textarea
-            ref={textareaRef}
-            value={inputMessage}
-            onChange={e => setInputMessage(e.target.value)}
-            onKeyDown={handleKeyDown}
-            onCompositionStart={handleCompositionStart}
-            onCompositionEnd={handleCompositionEnd}
-            placeholder={isChatToolSession ? '此会话来自聊天工具，仅可查看' : '给 NAS AI 发送消息...'}
-            disabled={isChatToolSession || sending || isStreaming || waitingForResponse || waitingForAiAfterTool || waitingForContent}
-            rows={1}
-          />
-          <Button
-            type="primary"
-            className="send-btn"
-            icon={<SendOutlined />}
-            onClick={handleSendMessage}
-            disabled={isChatToolSession || sending || isStreaming || waitingForResponse || waitingForAiAfterTool || waitingForContent || !inputMessage.trim()}
-          />
-        </div>
-        <p className="input-hint">按 Enter 发送，Shift + Enter 换行</p>
-      </div>
+      <ChatInputArea
+        isChatToolSession={isChatToolSession}
+        inputMessage={inputMessage}
+        setInputMessage={setInputMessage}
+        sending={sending}
+        isStreaming={isStreaming}
+        waitingForResponse={waitingForResponse}
+        waitingForAiAfterTool={waitingForAiAfterTool}
+        waitingForContent={waitingForContent}
+        refreshing={refreshing}
+        textareaRef={textareaRef}
+        onSendMessage={handleSendMessage}
+        onNewChatClick={handleNewChatButtonClick}
+        onRefresh={handleRefresh}
+        onKeyDown={handleKeyDown}
+        onCompositionStart={handleCompositionStart}
+        onCompositionEnd={handleCompositionEnd}
+      />
     </div>
   )
 }

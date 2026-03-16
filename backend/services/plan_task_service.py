@@ -11,7 +11,7 @@ from app.models.base import db
 from utils.datetime_utils import now_beijing
 from utils.logger import logger
 from services.unified_session_service import get_or_create_unified_session
-from services.chat_service import chat_advanced_with_history, _get_conversation_history
+from services.chat_service import chat_advanced_with_history, get_conversation_history
 
 
 def _get_active_model_id() -> Optional[int]:
@@ -60,7 +60,7 @@ def _execute_message_task(task: PlanTask) -> Tuple[bool, Optional[str]]:
     db.session.add(user_msg)
     db.session.commit()
 
-    history = _get_conversation_history(session_id=session.id, limit=40)
+    history = get_conversation_history(session_id=session.id, limit=40)
     history = history[:-1]
 
     result = chat_advanced_with_history(
@@ -90,7 +90,7 @@ def _execute_message_task(task: PlanTask) -> Tuple[bool, Optional[str]]:
     session.updated_at = now_beijing()
     _record_task_run(task, True)
 
-    from services.chat_service import _maybe_update_session_title
+    from services.chat_service import maybe_update_session_title
     _maybe_update_session_title(session.id, session.model_id)
 
     logger.info('[计划任务] 执行完成 task_id=%s session_id=%s', task.id, session.id)
