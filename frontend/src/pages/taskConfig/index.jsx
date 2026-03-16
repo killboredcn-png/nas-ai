@@ -2,7 +2,6 @@ import { useState, useEffect } from 'react'
 import { Button, Input, Modal, message, Form, Switch, Popconfirm, Card, Space, Select } from 'antd'
 import { PlusOutlined, EditOutlined, DeleteOutlined, PlayCircleOutlined, ClockCircleOutlined, CheckCircleOutlined, CloseCircleOutlined } from '@ant-design/icons'
 import { planTasksAPI } from '../../api'
-import cronstrue from 'cronstrue/i18n'
 import './TaskConfig.css'
 
 const TASK_TYPES = [
@@ -10,14 +9,36 @@ const TASK_TYPES = [
   { value: 'notify_user', label: '向用户发送消息' },
 ]
 
-/** 将 cron 表达式转为人类可读描述（中文） */
-function getCronDescription(cronExpr) {
-  if (!cronExpr || !cronExpr.trim()) return ''
-  try {
-    return cronstrue.toString(cronExpr.trim(), { locale: 'zh_CN', use24HourTimeFormat: true })
-  } catch {
-    return ''
-  }
+/** 表单内执行时间预览（调用后端解析 cron） */
+function SchedulePreview({ getFieldValue }) {
+  const [display, setDisplay] = useState('')
+  const cronExpr = getFieldValue('cron_expression')?.trim()
+  const runOnce = getFieldValue('run_once') ?? false
+
+  useEffect(() => {
+    if (!cronExpr) {
+      setDisplay('')
+      return
+    }
+    let cancelled = false
+    planTasksAPI
+      .parseSchedule(cronExpr, runOnce)
+      .then((res) => {
+        if (!cancelled && res?.success && res?.schedule_display) setDisplay(res.schedule_display)
+        else if (!cancelled) setDisplay('')
+      })
+      .catch(() => {
+        if (!cancelled) setDisplay('')
+      })
+    return () => { cancelled = true }
+  }, [cronExpr, runOnce])
+
+  if (!display) return null
+  return (
+    <div style={{ marginBottom: 16, color: 'var(--color-text-secondary)', fontSize: 12 }}>
+      执行说明：{display}
+    </div>
+  )
 }
 
 function TaskConfig() {
@@ -158,9 +179,8 @@ function TaskConfig() {
                     {TASK_TYPES.find((t) => t.value === task.task_type)?.label || '向 AI 发送'}
                   </span>
                   <span className="task-config-card-time">
-                    {getCronDescription(task.cron_expression) || task.cron_expression || '未设置'}
+                    {task.schedule_display || task.cron_expression || '未设置'}
                   </span>
-                  {task.run_once && <span className="task-config-card-once">仅执行一次</span>}
                   {!task.is_active && <span className="task-config-card-disabled">已停用</span>}
                 </div>
                 <div className="task-config-card-actions">
@@ -240,16 +260,11 @@ function TaskConfig() {
           </Form.Item>
           <Form.Item
             noStyle
-            shouldUpdate={(prev, curr) => prev.cron_expression !== curr.cron_expression}
+            shouldUpdate={(prev, curr) =>
+              prev.cron_expression !== curr.cron_expression || prev.run_once !== curr.run_once
+            }
           >
-            {({ getFieldValue }) => {
-              const desc = getCronDescription(getFieldValue('cron_expression'))
-              return desc ? (
-                <div style={{ marginBottom: 16, color: 'var(--color-text-secondary)', fontSize: 12 }}>
-                  执行说明：{desc}
-                </div>
-              ) : null
-            }}
+            {({ getFieldValue }) => <SchedulePreview getFieldValue={getFieldValue} />}
           </Form.Item>
           <Form.Item name="run_once" label="仅执行一次" valuePropName="checked">
             <Switch checkedChildren="是" unCheckedChildren="否" />

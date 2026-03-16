@@ -742,11 +742,27 @@ class Tool(db.Model):
                 'parameters': {
                     'type': 'object',
                     'properties': {
-                        'title': {'type': 'string', 'description': '可选，分类标题，如：用户偏好'},
+                        'title': {'type': 'string', 'description': '必填，分类标题，如：用户偏好'},
                         'content': {'type': 'string', 'description': '记忆内容'},
                         'keywords': {'type': 'array', 'items': {'type': 'string'}, 'description': '可选，关键字列表'}
                     },
-                    'required': ['content']
+                    'required': ['title', 'content']
+                }
+            },
+            {
+                'name': 'memory_update',
+                'description': '更新指定 ID 的长期记忆，可部分更新',
+                'category': 'memory',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'memory_id': {'type': 'integer', 'description': '要更新的记忆 ID'},
+                        'title': {'type': 'string', 'description': '可选，新的分类标题'},
+                        'content': {'type': 'string', 'description': '可选，新的记忆内容'},
+                        'keywords': {'type': 'array', 'items': {'type': 'string'}, 'description': '可选，新的关键字列表'}
+                    },
+                    'required': ['memory_id']
                 }
             },
             {

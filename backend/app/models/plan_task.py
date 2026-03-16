@@ -5,6 +5,8 @@ message：消息放入统一会话，由 AI 处理
 notify_user：通过聊天工具（飞书/企业微信）向可通知用户推送
 支持 cron 表达式，可设置仅执行一次（run_once）
 """
+from datetime import datetime
+
 from app.models.base import db
 
 
@@ -67,6 +69,34 @@ class PlanTask(db.Model):
             return self.cron_expression.strip()
         return _old_to_cron(self.scheduled_time or '09:00', self.days_of_week or '0,1,2,3,4,5,6')
 
+    def get_schedule_display(self) -> str:
+        """
+        获取计划时间的可读展示
+        - run_once：显示执行时间，如「2026年3月16日 23:59执行」
+        - 重复执行：显示下次执行时间，如「下次执行：2026年3月17日 09:00」
+        """
+        try:
+            from croniter import croniter
+            from utils.datetime_utils import now_beijing
+        except ImportError:
+            return self.get_effective_cron() or ''
+
+        cron_expr = self.get_effective_cron()
+        if not cron_expr:
+            return ''
+
+        try:
+            now = now_beijing()
+            cron = croniter(cron_expr, now, ret_type=datetime)
+            next_run = cron.get_next(datetime)
+            # 格式：2026年3月16日 23:59
+            fmt = f'{next_run.year}年{next_run.month}月{next_run.day}日 {next_run.hour:02d}:{next_run.minute:02d}'
+            if self.run_once:
+                return f'{fmt}执行'
+            return f'下次执行：{fmt}'
+        except Exception:
+            return self.get_effective_cron() or ''
+
     def to_dict(self):
         """转换为字典"""
         return {
@@ -74,6 +104,7 @@ class PlanTask(db.Model):
             'task_type': self.task_type,
             'cron_expression': self.get_effective_cron(),
             'run_once': self.run_once,
+            'schedule_display': self.get_schedule_display(),
             'message_content': self.message_content,
             'is_active': self.is_active,
             'last_run_at': self.last_run_at.isoformat() if self.last_run_at else None,

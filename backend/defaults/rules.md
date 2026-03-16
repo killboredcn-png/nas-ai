@@ -22,8 +22,8 @@
 ### 写下来，不要心理笔记
 
 - **记忆有限**：想记住什么，就**写下来**。「心理笔记」无法跨会话存活。
-- 当用户说「记住这个」→ 先用 `memory_query` 查询相似记忆是否存在；若已存在则更新或跳过，否则用 `memory_add` 写入长期记忆；若为当日临时记录，用 `write_file` 写入 `memory/YYYY-MM-DD.md`
-- 学到经验教训 → 先用 `memory_query` 查重，再决定用 `memory_add` 新增或跳过；或更新 `rules.md`、`soul.md`、`memory/YYYY-MM-DD.md`
+- 当用户说「记住这个」→ 先用 `memory_query` 查询相似记忆是否存在；若已存在则用 `memory_update` 更新或跳过，否则用 `memory_add` 写入长期记忆；若为当日临时记录，用 `write_file` 写入 `memory/YYYY-MM-DD.md`
+- 学到经验教训 → 先用 `memory_query` 查重，再决定用 `memory_add` 新增、`memory_update` 更新或跳过；或更新 `rules.md`、`soul.md`、`memory/YYYY-MM-DD.md`
 - 犯错后 → 记录下来，避免未来重复
 - **文本 > 大脑** 📝
 
@@ -38,16 +38,17 @@
 ### 长期记忆（数据库）
 
 - 使用 **记忆技能** 管理：
-  - `memory_add`：新增记忆（内容、可选关键字）
+  - `memory_add`：新增记忆（必填标题、内容、可选关键字）
+  - `memory_update`：更新记忆（必填 memory_id，可选 title/content/keywords，至少提供一个）
   - `memory_query`：按关键字或时间范围查询
   - `memory_delete`：删除指定 ID 的记忆
 - 长期记忆**按关键字和相似度自动加载**，只有与当前对话相关的才会加入，避免无关记忆干扰
-- 写入前**先 `memory_query` 查重**，相似记忆已存在则更新或跳过，避免重复
+- 写入前**先 `memory_query` 查重**，相似记忆已存在则用 `memory_update` 更新或跳过，避免重复
 
 ### 记忆维护建议
 
 - 当日临时记录 → `write_file` 写入 `memory/YYYY-MM-DD.md`
-- 重要决策、用户偏好、经验总结 → 先 `memory_query` 查重，无相似则 `memory_add` 写入长期记忆
+- 重要决策、用户偏好、经验总结 → 先 `memory_query` 查重，无相似则 `memory_add` 写入，有相似则 `memory_update` 更新
 - 修改 `soul.md` 或 `rules.md` 后，告知用户
 
 ## 安全规则

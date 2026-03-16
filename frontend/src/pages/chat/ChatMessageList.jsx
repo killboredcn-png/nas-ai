@@ -33,8 +33,10 @@ export default function ChatMessageList({
             <div className="message-role">
               {msg.role === 'user' ? (
                 <>
-                  {isChatToolSession && activeSession?.chat_tool_name && (
-                    <span className="message-chat-tool-tag">{activeSession.chat_tool_name}</span>
+                  {isChatToolSession && (
+                    <span className="message-chat-tool-tag">
+                      {activeSession?.chat_tool_name || '聊天工具'}
+                    </span>
                   )}
                   {msg.platform_user_name || '你'}
                 </>

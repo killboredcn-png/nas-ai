@@ -125,14 +125,24 @@ def save_tool_call(
 
 
 def maybe_update_session_title(session_id: int, model_id: int) -> None:
-    """当会话消息数达到 5 条时，调用 AI 生成标题"""
+    """当会话消息数达到 5 条及以上时，调用 AI 生成标题（仅当标题仍为默认占位时）"""
     try:
         session = ChatSession.query.get(session_id)
         if not session:
             return
         count = ChatMessage.query.filter_by(session_id=session_id).count()
-        if count != SESSION_TITLE_MSG_THRESHOLD:
+        if count < SESSION_TITLE_MSG_THRESHOLD:
             return
+        # 仅当标题仍为默认占位（首条用户消息前10字）时才生成，避免重复调用
+        first_user = (
+            ChatMessage.query.filter_by(session_id=session_id, role='user')
+            .order_by(ChatMessage.created_at.asc())
+            .first()
+        )
+        default_title = ((first_user.content or '').strip() or '')[:SESSION_TITLE_MAX_LEN] if first_user else ''
+        current_title = (session.title or '').strip()
+        if current_title and current_title != default_title:
+            return  # 已有非默认标题，不再生成
         model = AIModel.query.get(model_id)
         if not model:
             return

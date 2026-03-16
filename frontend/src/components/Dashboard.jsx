@@ -226,10 +226,18 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
           ? await chatToolsAPI.getSessionMessages(activeSession.id)
           : await chatAPI.getSessionMessages(activeSession.id)
         const messages = data.messages || []
+        // 使用 API 返回的 session 补充 chat_tool_name，避免丢失
+        const sess = data.session || activeSession
+        const restoredSession = {
+          ...activeSession,
+          ...sess,
+          source: activeSession.source || sess.source,
+          chat_tool_name: sess.chat_tool_name ?? activeSession.chat_tool_name,
+        }
         window.dispatchEvent(new CustomEvent('switchChatModel', {
           detail: {
             model: activeModel,
-            session: activeSession,
+            session: restoredSession,
             messages
           }
         }))
@@ -259,7 +267,13 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
         model = { id: sess.model_id, name: sess.model_name }
       }
 
-      setActiveSession({ ...sess, source: session.source })
+      // 合并会话数据，确保聊天工具会话保留 chat_tool_name 和 source
+      const mergedSession = {
+        ...sess,
+        source: session.source || sess.source,
+        chat_tool_name: sess.chat_tool_name ?? session.chat_tool_name,
+      }
+      setActiveSession(mergedSession)
       setActiveModel(model)
 
       navigate('/chat')
@@ -267,7 +281,7 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
       window.dispatchEvent(new CustomEvent('switchChatModel', {
         detail: {
           model: model,
-          session: { ...sess, source: session.source },
+          session: mergedSession,
           messages: messages
         }
       }))
