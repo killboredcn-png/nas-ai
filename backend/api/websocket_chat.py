@@ -213,7 +213,10 @@ def _handle_chat_message(data: Dict[str, Any]):
                 # 注意：这里生成器已返回，等待前端通过 tool:result 返回结果
             
             elif event_type == 'complete':
-                elapsed_time = time.time() - ACTIVE_CONNECTIONS[sid]['last_active']
+                # 连接可能在流式响应期间已断开（客户端关闭、超时清理等），需安全访问
+                elapsed_time = 0.0
+                if sid in ACTIVE_CONNECTIONS:
+                    elapsed_time = time.time() - ACTIVE_CONNECTIONS[sid]['last_active']
                 _emit_with_sequence('response:complete', {
                     'session_id': session_id,
                     'content': event.get('content'),
@@ -251,7 +254,8 @@ def _handle_chat_message(data: Dict[str, Any]):
                 }, sequence_counter)
 
         # 存储上下文信息用于后续工具结果处理（pending 仅含需前端交互的；后端已执行的写入 tool_results）
-        if pending_tool_calls or tool_results_from_backend:
+        # 连接可能在流式响应期间已断开，需检查后再写入
+        if (pending_tool_calls or tool_results_from_backend) and sid in ACTIVE_CONNECTIONS:
             ACTIVE_CONNECTIONS[sid]['pending_tool_calls'] = pending_tool_calls
             ACTIVE_CONNECTIONS[sid]['ai_tool_calls'] = ai_tool_calls
             ACTIVE_CONNECTIONS[sid]['chat_context'] = {
