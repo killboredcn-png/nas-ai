@@ -60,6 +60,7 @@ sudo chown root:administrators /var/run/docker.sock
 | 工具 | 说明 |
 |------|------|
 | docker_image_list | 查询镜像列表（可选按仓库名过滤） |
+| docker_image_pull | 拉取镜像，依次尝试默认源、阿里云、腾讯云、DaoCloud、毫秒镜像、轩辕镜像 |
 | docker_image_delete | 删除镜像（多个用逗号分隔，可选 force） |
 | docker_image_update_from_compose | 通过 compose 拉取最新镜像并重建容器（风险较高，仅支持 compose） |
 
@@ -80,10 +81,11 @@ sudo chown root:administrators /var/run/docker.sock
 - 「用 compose 文件更新服务」
 - 「修改 /path/to/docker-compose.yml 后重新部署」
 
-### 拉取镜像慢
+### 拉取镜像
 
-- 需在宿主机上手动配置镜像源：编辑 `/etc/docker/daemon.json`，添加 `"registry-mirrors": ["https://docker.1ms.run"]`
-- 保存后执行 `sudo systemctl restart docker` 使配置生效
+- 使用 **docker_image_pull** 工具：AI 会依次尝试默认源、阿里云、腾讯云、DaoCloud、毫秒镜像、轩辕镜像，全部失败才返回失败
+- 示例：「拉取 nginx:latest」「拉取 redis:alpine 镜像」
+- 若仍失败，可手动配置镜像源：编辑 `/etc/docker/daemon.json`，添加 `"registry-mirrors": ["https://docker.1ms.run"]`，执行 `sudo systemctl restart docker`
 
 ## 常见问题
 

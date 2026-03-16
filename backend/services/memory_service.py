@@ -291,11 +291,14 @@ def add_long_term_memory(
     title: Optional[str] = None,
 ) -> dict:
     """新增长期记忆"""
+    title_str = (title or '').strip()
+    if not title_str:
+        return {'success': False, 'error': '分类标题不能为空'}
     content = (content or '').strip()
     if not content:
         return {'success': False, 'error': '记忆内容不能为空'}
     kw = keywords if keywords is not None else _extract_keywords(content, 10)
-    mem = LongTermMemory(title=(title or '').strip() or None, content=content, keywords=kw)
+    mem = LongTermMemory(title=title_str, content=content, keywords=kw)
     db.session.add(mem)
     db.session.commit()
     return {'success': True, 'memory': mem.to_dict()}

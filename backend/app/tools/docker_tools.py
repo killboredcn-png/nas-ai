@@ -438,6 +438,123 @@ def _image_delete_result(result, success):
     return f'已删除 {n} 个镜像'
 
 
+# 拉取镜像时依次尝试的源：(名称, 镜像路径前缀)。空前缀表示默认 Docker Hub
+# 镜像站格式：mirror/docker.io/library/nginx:latest
+_PULL_SOURCES = [
+    ('默认源', ''),                                    # Docker Hub 直连
+    ('阿里云', 'registry.cn-hangzhou.aliyuncs.com/'),  # 阿里云容器镜像
+    ('腾讯云', 'mirror.ccs.tencentyun.com/'),          # 腾讯云镜像
+    ('DaoCloud', 'docker.m.daocloud.io/'),             # DaoCloud 镜像站
+    ('毫秒镜像', 'docker.1ms.run/'),                    # 毫秒镜像
+    ('轩辕镜像', 'docker.xuanyuan.me/'),               # 轩辕镜像
+]
+
+
+def _normalize_image_for_pull(image):
+    """
+    将镜像名规范为 docker.io 格式，便于构造镜像源路径。
+    nginx:latest -> (library/nginx, latest)
+    mysql/mysql-server:8.0 -> (mysql/mysql-server, 8.0)
+    """
+    image = (image or '').strip()
+    if not image:
+        return None, None, None
+    # 移除 docker.io/ 前缀
+    if image.startswith('docker.io/'):
+        image = image[10:]
+    elif image.startswith('registry-1.docker.io/'):
+        image = image[21:]
+    # 解析 tag（优先 @ digest，否则取最后一个 : 作为 tag）
+    if '@' in image:
+        parts = image.rsplit('@', 1)
+        repo, tag = parts[0], parts[1]
+    elif ':' in image:
+        parts = image.rsplit(':', 1)
+        repo, tag = parts[0], parts[1]
+    else:
+        repo, tag = image, 'latest'
+    # 单段名称视为 library 官方镜像
+    if '/' not in repo:
+        repo = f'library/{repo}'
+    full_repo = f'docker.io/{repo}'
+    return repo, tag, f'{repo}:{tag}'
+
+
+def _run_docker_pull(image_ref, skill_config, timeout=300):
+    """执行 docker pull，返回 (success, result)"""
+    env, err = _get_docker_env(skill_config)
+    if err:
+        return False, err
+    try:
+        proc = subprocess.run(
+            ['docker', 'pull', image_ref],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=timeout
+        )
+        if proc.returncode != 0:
+            return False, {'error': proc.stderr.strip() or proc.stdout.strip() or f'退出码 {proc.returncode}'}
+        return True, {'message': f'已拉取 {image_ref}', 'image': image_ref}
+    except subprocess.TimeoutExpired:
+        return False, {'error': '拉取超时'}
+    except FileNotFoundError:
+        return False, {'error': '未找到 docker 命令，请确保已安装 Docker CLI'}
+    except Exception as e:
+        return False, {'error': str(e)}
+
+
+def _image_pull_result(result, success):
+    if not success or result is None:
+        return result.get('error', '拉取失败') if isinstance(result, dict) else str(result)
+    return result.get('message', '已拉取镜像')
+
+
+@ToolRegistry.register(
+    name='docker_image_pull',
+    description='拉取 Docker 镜像。依次尝试默认源、阿里云、腾讯云、DaoCloud、毫秒镜像、轩辕镜像，全部失败才返回失败。支持 nginx:latest、mysql/mysql-server:8.0 等格式',
+    result_to_string=_image_pull_result,
+    parameters={
+        'type': 'object',
+        'properties': {
+            'image': {
+                'type': 'string',
+                'description': '镜像名，支持 名称:标签 格式，如 nginx:latest、redis:alpine、mysql/mysql-server:8.0'
+            }
+        },
+        'required': ['image']
+    }
+)
+def docker_image_pull(skill_config=None, image=None, **kwargs):
+    """拉取镜像，多源依次重试"""
+    if not image or not str(image).strip():
+        return False, {'error': '请提供镜像名，如 nginx:latest'}
+    repo, tag, repo_tag = _normalize_image_for_pull(image)
+    if not repo_tag:
+        return False, {'error': '镜像名格式无效'}
+    errors = []
+    # 镜像站需要完整路径：mirror/docker.io/library/nginx:latest
+    mirror_repo_tag = f'docker.io/{repo_tag}'
+    for source_name, prefix in _PULL_SOURCES:
+        if prefix:
+            image_ref = f'{prefix}{mirror_repo_tag}'
+        else:
+            # 默认 Docker Hub：library/nginx:latest
+            image_ref = repo_tag
+        ok, out = _run_docker_pull(image_ref, skill_config, timeout=300)
+        if ok:
+            return True, {
+                'message': f'已从 {source_name} 拉取 {image_ref}',
+                'image': image_ref,
+                'source': source_name
+            }
+        err_msg = out.get('error', str(out)) if isinstance(out, dict) else str(out)
+        errors.append(f'{source_name}: {err_msg}')
+    return False, {
+        'error': '所有源均拉取失败：\n' + '\n'.join(errors)
+    }
+
+
 @ToolRegistry.register(
     name='docker_image_delete',
     description='删除指定镜像。多个镜像用逗号分隔。被容器使用的镜像需先删除容器或使用 force',

@@ -10,7 +10,7 @@ from utils.http_client import post_with_retry
 
 from .memory import load_soul_memory, load_rules_memory, load_memories_for_chat
 from .context import get_current_time_str, get_system_context
-from .tools import build_tools_schema, execute_tool, tool_result_to_markdown
+from .tools import build_tools_schema, execute_tool, tool_result_to_markdown, truncate_error_for_ai
 from .messages import (
     get_conversation_history,
     save_message,
@@ -344,10 +344,16 @@ def chat_stream_advanced(
                 tool_call_msg = {'role': 'assistant', 'content': full_response if full_response else None, 'tool_calls': tool_calls}
                 history_messages.append(tool_call_msg)
                 for tool_result_item in executed_tool_results:
+                    result_for_ai = truncate_error_for_ai(
+                        tool_result_item['result'],
+                        tool_result_item['tool_name'],
+                        tool_result_item.get('arguments'),
+                        max_lines=10
+                    )
                     tool_result_msg = {
                         'role': 'tool',
                         'tool_call_id': tool_result_item['call_id'],
-                        'content': json.dumps(tool_result_item['result'], ensure_ascii=False)
+                        'content': json.dumps(result_for_ai, ensure_ascii=False)
                     }
                     history_messages.append(tool_result_msg)
                 for tool_result_item in executed_tool_results:
