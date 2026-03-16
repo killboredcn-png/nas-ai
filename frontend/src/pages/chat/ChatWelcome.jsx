@@ -3,15 +3,19 @@ import {
   ReadOutlined,
   ToolOutlined,
   FileTextOutlined,
+  FolderOutlined,
+  CalendarOutlined,
 } from '@ant-design/icons'
 import logo from '../../assets/logo.png'
 import ConnectionStatus from '../../components/ConnectionStatus'
 
 const SUGGESTION_CARDS = [
-  { icon: <BulbOutlined />, text: '帮我分析一下存储使用情况' },
-  { icon: <ReadOutlined />, text: '生成一份系统健康报告' },
-  { icon: <ToolOutlined />, text: '如何优化系统性能？' },
-  { icon: <FileTextOutlined />, text: '文件管理最佳实践' },
+  { icon: <BulbOutlined />, text: 'Emby 里最近添加了什么？' },
+  { icon: <ReadOutlined />, text: 'TMDB 上有什么热门电影推荐？' },
+  { icon: <ToolOutlined />, text: '帮我搜索 MoviePilot 有什么可下载的资源' },
+  { icon: <FileTextOutlined />, text: '查看 Docker 容器运行状态' },
+  { icon: <FolderOutlined />, text: '列出指定目录下的文件' },
+  { icon: <CalendarOutlined />, text: '创建每天凌晨 1 点的定时提醒' },
 ]
 
 export default function ChatWelcome({ activeModel, isChatToolSession, onSuggestionClick }) {
