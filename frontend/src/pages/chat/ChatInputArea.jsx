@@ -32,15 +32,13 @@ export default function ChatInputArea({
     <div className="input-area">
       <div className="input-header">
         <div className="input-header-left">
-          {!isChatToolSession && (
-            <Button
-              className="new-chat-btn"
-              icon={<EditOutlined />}
-              onClick={onNewChatClick}
-            >
-              新对话
-            </Button>
-          )}
+          <Button
+            className="new-chat-btn"
+            icon={<EditOutlined />}
+            onClick={onNewChatClick}
+          >
+            新对话
+          </Button>
           <Button
             className="refresh-btn"
             icon={<ReloadOutlined />}

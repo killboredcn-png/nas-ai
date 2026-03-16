@@ -712,7 +712,7 @@ function Chat() {
 
   // 处理点击"新对话"按钮：仅清空当前会话，不创建新会话；用户发送首条消息后由后端创建
   const handleNewChatButtonClick = async () => {
-    if (activeSession && messages.length === 0) {
+    if (activeSession && messages.length === 0 && !isChatToolSession) {
       message.info('当前会话暂无内容，请先发送消息或选择其他会话')
       return
     }
