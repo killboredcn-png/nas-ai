@@ -494,23 +494,25 @@ class Tool(db.Model):
                 'parameters': {
                     'type': 'object',
                     'properties': {
+                        'title': {'type': 'string', 'description': '任务标题，必填'},
                         'task_type': {'type': 'string', 'description': '任务类型：message=向AI发送，notify_user=向用户发送', 'enum': ['message', 'notify_user']},
                         'message_content': {'type': 'string', 'description': '消息内容'},
                         'cron_expression': {'type': 'string', 'description': 'cron 表达式，5 段：分 时 日 月 周，如 0 9 * * * 每天 9:00'},
                         'run_once': {'type': 'boolean', 'description': '是否仅执行一次'}
                     },
-                    'required': ['message_content', 'cron_expression']
+                    'required': ['title', 'message_content', 'cron_expression']
                 }
             },
             {
                 'name': 'plan_task_update',
-                'description': '更新计划任务，可修改 task_type、message_content、cron_expression、run_once、is_active',
+                'description': '更新计划任务，可修改 title、task_type、message_content、cron_expression、run_once、is_active',
                 'category': 'plan_task',
                 'tool_type': 'general',
                 'parameters': {
                     'type': 'object',
                     'properties': {
                         'task_id': {'type': 'integer', 'description': '计划任务 ID'},
+                        'title': {'type': 'string', 'description': '任务标题，可选，传入则覆盖'},
                         'task_type': {'type': 'string', 'description': '任务类型', 'enum': ['message', 'notify_user']},
                         'message_content': {'type': 'string', 'description': '消息内容'},
                         'cron_expression': {'type': 'string', 'description': 'cron 表达式'},
