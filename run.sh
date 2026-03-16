@@ -78,9 +78,9 @@ start_server() {
     find . -type f -name "*.pyc" -delete 2>/dev/null || true
 
     # 启动前确保端口未被占用（终止占用进程及其子进程）
-    # 优先尝试 fuser -k（简单直接），否则用 get_port_pids + kill_process_tree
+    # Linux 下优先尝试 fuser -k；macOS 的 BSD fuser 不支持 -k 和 PORT/tcp 语法，跳过
     echo -e "${BLUE}检查端口 $SERVER_PORT...${NC}"
-    if command -v fuser >/dev/null 2>&1; then
+    if [ "$(uname -s)" = "Linux" ] && command -v fuser >/dev/null 2>&1; then
         if fuser -k $SERVER_PORT/tcp 2>/dev/null; then
             echo -e "${YELLOW}已通过 fuser 释放端口${NC}"
             sleep 2

@@ -9,6 +9,7 @@ from app.models.system_context import SystemContext
 from app.models.skill import Skill
 from app.models.tool import Tool
 from app.models.user import User
+from app.models.long_term_memory import LongTermMemory
 
 __all__ = [
     'db',
@@ -18,5 +19,6 @@ __all__ = [
     'SystemContext',
     'Skill',
     'Tool',
-    'User'
+    'User',
+    'LongTermMemory'
 ]

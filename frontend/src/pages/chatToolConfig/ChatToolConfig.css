@@ -138,6 +138,11 @@
   color: white;
 }
 
+.status-badge.connecting {
+  background: #faad14;
+  color: rgba(0, 0, 0, 0.85);
+}
+
 .status-badge.inactive {
   background: var(--bg-tertiary);
   color: var(--text-tertiary);

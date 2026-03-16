@@ -11,7 +11,7 @@ from app.models.chat_session import ChatSession
 from app.models.chat_message import ChatMessage
 from app.models.ai_model import AIModel
 from app.models.base import db
-from services.chat_service import chat_advanced_with_history, merge_messages_for_display, _get_conversation_history
+from services.chat_service import chat_advanced_with_history, merge_messages_for_display, get_conversation_history
 from services.unified_session_service import get_or_create_unified_session, NEW_SESSION_KEYWORD
 from utils.datetime_utils import now_beijing
 from utils.logger import logger
@@ -82,7 +82,7 @@ def process_message_and_reply(
             db.session.add(user_msg)
             db.session.commit()
 
-            history = _get_conversation_history(session_id=session.id, limit=40)
+            history = get_conversation_history(session_id=session.id, limit=40)
             history = history[:-1]
 
             result = chat_advanced_with_history(
@@ -112,8 +112,8 @@ def process_message_and_reply(
             session.updated_at = now_beijing()
             db.session.commit()
 
-            from services.chat_service import _maybe_update_session_title
-            _maybe_update_session_title(session.id, session.model_id)
+            from services.chat_service import maybe_update_session_title
+            maybe_update_session_title(session.id, session.model_id)
 
             reply_content = reply
             logger.info('[聊天工具] 消息处理完成 tool_id=%s session_id=%s', tool_id, session.id)

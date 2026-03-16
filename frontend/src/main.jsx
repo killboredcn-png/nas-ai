@@ -9,15 +9,7 @@ import { ThemeProvider } from './context/ThemeContext.jsx'
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ThemeProvider>
-      <ConfigProvider
-        locale={zhCN}
-        theme={{
-          token: {
-            colorPrimary: '#10a37f',
-            borderRadius: 8,
-          },
-        }}
-      >
+      <ConfigProvider locale={zhCN}>
         <App />
       </ConfigProvider>
     </ThemeProvider>

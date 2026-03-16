@@ -280,6 +280,13 @@ export const chatToolsAPI = {
     request(`${API_BASE}/chat-tools/test-feishu-status/${sessionId}`),
 
   /**
+   * 获取飞书连接就绪状态，用于区分「启用中」/「已启用」
+   * @returns {Promise<{success: boolean, data: Record<number, boolean>}>}
+   */
+  getFeishuConnectionStatus: () =>
+    request(`${API_BASE}/chat-tools/feishu-connection-status`),
+
+  /**
    * 停止飞书测试（终止 WebSocket 子进程）
    * @param {string} sessionId - 会话 ID
    */
@@ -378,6 +385,72 @@ export const planTasksAPI = {
 }
 
 export const getSkills = skillsAPI.getAll
-export const getTools = toolsAPI.getAll
 
+/**
+ * 知识库相关 API（soul、rules、短期记忆、长期记忆、系统上下文）
+ */
+export const knowledgeAPI = {
+  /** 获取 workspace 文件列表 */
+  getWorkspaceFiles: () => request(`${API_BASE}/knowledge/workspace_files`),
 
+  /** 获取 workspace 文件内容 */
+  getWorkspaceFile: (path) =>
+    request(`${API_BASE}/knowledge/workspace_file?path=${encodeURIComponent(path)}`),
+
+  /** 更新 workspace 文件内容 */
+  updateWorkspaceFile: (path, content) =>
+    request(`${API_BASE}/knowledge/workspace_file`, {
+      method: 'PUT',
+      body: JSON.stringify({ path, content: content ?? '' }),
+    }),
+
+  /** 获取最近几条长期记忆，返回 markdown 文档 */
+  getLongTermMemories: (limit = 10) =>
+    request(`${API_BASE}/knowledge/long_term_memories?limit=${limit}`),
+
+  /** 搜索长期记忆（关键字、时间范围），返回 markdown 文档 */
+  searchLongTermMemories: (params) => {
+    const searchParams = new URLSearchParams()
+    if (params?.keyword) searchParams.set('keyword', params.keyword)
+    if (params?.start_date) searchParams.set('start_date', params.start_date)
+    if (params?.end_date) searchParams.set('end_date', params.end_date)
+    searchParams.set('limit', params?.limit ?? 50)
+    return request(`${API_BASE}/knowledge/long_term_memories/search?${searchParams}`)
+  },
+
+  /** 新增长期记忆（含 title 分类） */
+  createLongTermMemory: (data) =>
+    request(`${API_BASE}/knowledge/long_term_memories`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  /** 删除长期记忆 */
+  deleteLongTermMemory: (id) =>
+    request(`${API_BASE}/knowledge/long_term_memories/${id}`, { method: 'DELETE' }),
+
+  /** 获取系统上下文列表 */
+  getContexts: () => request(`${API_BASE}/knowledge/contexts`),
+
+  /** 创建系统上下文 */
+  createContext: (data) =>
+    request(`${API_BASE}/knowledge/contexts`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  /** 更新系统上下文 */
+  updateContext: (id, data) =>
+    request(`${API_BASE}/knowledge/contexts/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+
+  /** 删除系统上下文 */
+  deleteContext: (id) =>
+    request(`${API_BASE}/knowledge/contexts/${id}`, { method: 'DELETE' }),
+
+  /** 切换系统上下文启用状态 */
+  toggleContext: (id) =>
+    request(`${API_BASE}/knowledge/contexts/${id}/toggle`, { method: 'POST' }),
+}

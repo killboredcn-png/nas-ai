@@ -55,6 +55,8 @@ class PlanTask(db.Model):
     created_at = db.Column(db.DateTime, default=_now_beijing, comment='创建时间（北京时间）')
     updated_at = db.Column(db.DateTime, default=_now_beijing, onupdate=_now_beijing, comment='更新时间（北京时间）')
     last_run_at = db.Column(db.DateTime, nullable=True, comment='上次执行时间')
+    last_run_status = db.Column(db.String(20), nullable=True, comment='上次执行状态：success/failed')
+    last_run_error = db.Column(db.Text, nullable=True, comment='上次执行失败时的错误信息')
     # 兼容旧数据（迁移后可为空）
     scheduled_time = db.Column(db.String(10), nullable=True, comment='已废弃，用 cron_expression')
     days_of_week = db.Column(db.String(20), nullable=True, comment='已废弃，用 cron_expression')
@@ -75,6 +77,8 @@ class PlanTask(db.Model):
             'message_content': self.message_content,
             'is_active': self.is_active,
             'last_run_at': self.last_run_at.isoformat() if self.last_run_at else None,
+            'last_run_status': self.last_run_status,
+            'last_run_error': self.last_run_error,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
         }

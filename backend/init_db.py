@@ -60,6 +60,15 @@ def init_db():
         print("初始化系统技能...")
         Skill.init_system_skills()
 
+        # 将 defaults/MEMORY.md 导入长期记忆
+        try:
+            from services.memory_service import init_long_term_memory_from_defaults
+            n = init_long_term_memory_from_defaults()
+            if n > 0:
+                print(f"已从 defaults/MEMORY.md 导入 {n} 条长期记忆")
+        except Exception as e:
+            print(f"导入 defaults/MEMORY.md 跳过：{e}")
+
         print("✅ 数据库初始化完成！")
 
 
