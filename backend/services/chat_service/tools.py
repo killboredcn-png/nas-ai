@@ -48,6 +48,26 @@ def execute_tool(tool_name: str, arguments: Dict[str, Any]) -> Tuple[bool, Any]:
         return False, f"执行失败：{str(e)}"
 
 
+def truncate_error_for_ai(result: Any, tool_name: str, arguments: Dict = None, max_lines: int = 10) -> Any:
+    """
+    Docker 工具错误过长时，截取最后 max_lines 行发给 AI，避免 token 浪费。
+    """
+    if not isinstance(result, dict) or 'error' not in result:
+        return result
+    name = (tool_name or '').lower()
+    sub_tool = (arguments or {}).get('tool_name', '')
+    if 'docker' not in name and 'docker' not in str(sub_tool).lower():
+        return result
+    err = result.get('error')
+    if not isinstance(err, str):
+        return result
+    lines = [ln for ln in err.strip().split('\n') if ln]
+    if len(lines) <= max_lines:
+        return result
+    truncated = '\n'.join(lines[-max_lines:])
+    return {**result, 'error': truncated}
+
+
 def is_tool_call_content(content: str) -> bool:
     """判断 content 是否为工具调用消息"""
     try:

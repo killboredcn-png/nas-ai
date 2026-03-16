@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Collapse } from 'antd'
 import { CheckCircleOutlined, CloseCircleOutlined, LoadingOutlined, ToolOutlined, DownOutlined, UpOutlined } from '@ant-design/icons'
 import './ToolCallDisplay.css'
-import { getToolDisplayName, getToolDescription, formatToolResultForDisplay, resolveEffectiveToolName } from '../utils/toolDisplay'
+import { getToolDisplayName, getToolDescription, formatToolResultForDisplay, resolveEffectiveToolName, truncateErrorForDisplay } from '../utils/toolDisplay'
 
 const { Panel } = Collapse
 
@@ -76,10 +76,17 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
 
   const displayName = getToolDisplayName(toolName, args)
   const description = getToolDescription(toolName, args)
+  const errorDisplay = status === 'failed' && error
+    ? (() => {
+        const { text, truncated, omittedLines } = truncateErrorForDisplay(String(error), 5)
+        return truncated ? `${text}\n\n（已省略前 ${omittedLines} 行）` : text
+      })()
+    : null
+
   const briefResult = status === 'calling'
     ? '正在执行...'
     : status === 'failed'
-      ? (error || '执行失败')
+      ? (errorDisplay || error || '执行失败')
       : (summary && String(summary).trim())
         ? summary
         : result != null
@@ -145,7 +152,7 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
             {status === 'failed' && error && (
               <div className="tool-call-section">
                 <div className="tool-call-section-title failed">错误详情</div>
-                <div className="tool-call-error">{error}</div>
+                <div className="tool-call-error">{errorDisplay || error}</div>
               </div>
             )}
           </div>
