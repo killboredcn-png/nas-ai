@@ -12,7 +12,7 @@ from app.models.chat_message import ChatMessage
 from app.models.ai_model import AIModel
 from app.models.base import db
 from services.chat_service import chat_advanced_with_history, merge_messages_for_display, get_conversation_history
-from services.unified_session_service import get_or_create_chat_tool_session, NEW_SESSION_KEYWORD
+from services.unified_session_service import get_or_create_unified_session, NEW_SESSION_KEYWORD
 from utils.datetime_utils import now_beijing
 from utils.logger import logger
 
@@ -57,15 +57,34 @@ def process_message_and_reply(
             if not tool:
                 return False, None, '聊天工具不存在'
 
-            session, err = get_or_create_chat_tool_session(
+            # 确保 ChatToolUser 存在（用于 can_notify 主动通知）
+            platform = getattr(tool, 'platform', None) or 'feishu'
+            chat_tool_user = ChatToolUser.query.filter_by(
+                chat_tool_id=tool_id, platform_user_id=platform_user_id
+            ).first()
+            if not chat_tool_user:
+                chat_tool_user = ChatToolUser(
+                    chat_tool_id=tool_id,
+                    platform_user_id=platform_user_id,
+                    platform_user_name=platform_user_name,
+                    platform=platform,
+                    last_message_at=now_beijing(),
+                )
+                db.session.add(chat_tool_user)
+                db.session.commit()
+            else:
+                if platform_user_name is not None and platform_user_name != chat_tool_user.platform_user_name:
+                    chat_tool_user.platform_user_name = platform_user_name or None
+                chat_tool_user.last_message_at = now_beijing()
+                db.session.commit()
+
+            # 使用统一会话逻辑：匹配最新会话，跨天且上条消息超过1小时才新建
+            initial_title = (platform_user_name or message_content or '会话')[:10] if (platform_user_name or message_content) else '会话'
+            session, err = get_or_create_unified_session(
                 model_id=model_id,
-                chat_tool_id=tool_id,
-                platform_user_id=platform_user_id,
-                platform_user_name=platform_user_name,
-                platform_chat_id=platform_chat_id,
                 user_message=message_content,
                 trigger_new_session=(message_content or '').strip() == NEW_SESSION_KEYWORD,
-                platform=getattr(tool, 'platform', None) or 'feishu',
+                initial_title=initial_title,
             )
             if err or not session:
                 return False, None, err or '无法获取会话'

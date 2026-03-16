@@ -69,14 +69,12 @@ function Chat() {
 
     // 注册事件监听
     const handleWsMessageSaved = (data) => {
-      // 如果后端返回了 session_id 且当前没有 activeSession，更新它
-      // 使用 activeSessionRef 来避免闭包问题
       if (data.session_id) {
         const currentSessionId = activeSessionRef.current?.id
         if (!currentSessionId) {
           const newSession = { id: data.session_id, model_id: activeModelRef.current?.id }
           setActiveSession(newSession)
-          // 通知 Dashboard 同步 activeSession 状态，确保历史会话列表高亮正确
+          window.dispatchEvent(new CustomEvent('refreshSessions'))
           window.dispatchEvent(new CustomEvent('switchChatModel', {
             detail: {
               model: activeModelRef.current,
@@ -85,10 +83,9 @@ function Chat() {
             }
           }))
         } else if (currentSessionId !== data.session_id) {
-          // 如果 session_id 发生变化，也更新（切换会话的情况）
           const newSession = { id: data.session_id, model_id: activeModelRef.current?.id }
           setActiveSession(newSession)
-          // 通知 Dashboard 同步 activeSession 状态
+          window.dispatchEvent(new CustomEvent('refreshSessions'))
           window.dispatchEvent(new CustomEvent('switchChatModel', {
             detail: {
               model: activeModelRef.current,
@@ -436,16 +433,14 @@ function Chat() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }
 
-  // 从路由 state 恢复新会话（解决 Dashboard 新对话后 navigate 先于 Chat 挂载导致漏收 newChat 的问题）
+  // 从路由 state 恢复新对话状态（Dashboard 点击新对话后 navigate 传入）
   useEffect(() => {
     const state = location.state
-    if (state?.newSession) {
+    if (state?.newChat && state?.newSessionModel) {
       newSessionFromStateRef.current = true
-      setActiveSession(state.newSession)
-      if (state.newSessionModel) {
-        sessionReceivedRef.current = true
-        setActiveModel(state.newSessionModel)
-      }
+      sessionReceivedRef.current = true
+      setActiveModel(state.newSessionModel)
+      setActiveSession(null)
       setMessages([])
       toolCallsRef.current = {}
       navigate(location.pathname, { replace: true, state: {} })
@@ -652,15 +647,15 @@ function Chat() {
     setWaitingForResponse(true)
     setWaitingForContent(true)
 
-    // 使用 WebSocket 发送（优先用 ref 避免闭包拿到旧 session_id/model_id 导致会话或模型错乱）
     const sessionIdToSend = activeSessionRef.current?.id ?? activeSession?.id
     const modelIdToSend = activeModelRef.current?.id ?? activeModel?.id
+    const forceNewSession = !sessionIdToSend  // 无 session 时强制新建（用户点击新对话后发送）
     if (!modelIdToSend) {
       message.error('请先选择模型')
       return
     }
     try {
-      wsService.sendMessage(modelIdToSend, userMsg, sessionIdToSend)
+      wsService.sendMessage(modelIdToSend, userMsg, sessionIdToSend, forceNewSession)
     } catch (err) {
       console.error('WebSocket 发送失败:', err)
       setWaitingForResponse(false)
@@ -715,16 +710,15 @@ function Chat() {
     }
   }
 
-  // 处理点击"新对话"按钮：创建新会话（与 Dashboard 新会话一致），避免消息被算入旧会话
+  // 处理点击"新对话"按钮：仅清空当前会话，不创建新会话；用户发送首条消息后由后端创建
   const handleNewChatButtonClick = async () => {
-    // 如果当前会话没有内容，不执行任何操作，避免创建多余的空会话
     if (activeSession && messages.length === 0) {
-      message.info('当前会话暂无内容，请先发送消息或点击"新对话"按钮前的对话')
+      message.info('当前会话暂无内容，请先发送消息或选择其他会话')
       return
     }
-    try {
-      let model = activeModelRef.current || activeModel
-      if (!model?.id) {
+    let model = activeModelRef.current || activeModel
+    if (!model?.id) {
+      try {
         const { model: active } = await modelsAPI.getActive()
         if (!active) {
           message.warning('请先在模型配置中激活一个模型')
@@ -732,24 +726,21 @@ function Chat() {
         }
         model = active
         setActiveModel(active)
+      } catch {
+        return
       }
-      const data = await chatAPI.createSession(model.id)
-      const session = data.session
-      sessionReceivedRef.current = true
-      setActiveSession(session)
-      setMessages([])
-      setIsStreaming(false)
-      setWaitingForResponse(false)
-      setWaitingForContent(false)
-      streamingMessageRef.current = null
-      toolCallsRef.current = {}
-      window.dispatchEvent(new CustomEvent('newChat', { detail: { session, model } }))
-      window.dispatchEvent(new CustomEvent('refreshSessions'))
-      message.success('新会话已创建')
-    } catch (err) {
-      console.error('创建新会话失败:', err)
-      message.error('创建失败，请重试')
     }
+    setActiveSession(null)
+    setMessages([])
+    setIsStreaming(false)
+    setWaitingForResponse(false)
+    setWaitingForContent(false)
+    streamingMessageRef.current = null
+    toolCallsRef.current = {}
+    window.dispatchEvent(new CustomEvent('switchChatModel', {
+      detail: { model, session: null, messages: [] }
+    }))
+    window.dispatchEvent(new CustomEvent('newChat', { detail: { session: null, model } }))
   }
 
   const handleKeyDown = (e) => {
