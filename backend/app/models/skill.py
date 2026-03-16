@@ -282,6 +282,6 @@ class Skill(db.Model):
                 Tool.query.filter_by(name=name).update({'skill_id': docker_skill.id})
         memory_skill = cls.query.filter_by(name='记忆').first()
         if memory_skill:
-            for name in ['memory_add', 'memory_query', 'memory_list_titles', 'memory_delete']:
+            for name in ['memory_add', 'memory_update', 'memory_query', 'memory_list_titles', 'memory_delete']:
                 Tool.query.filter_by(name=name).update({'skill_id': memory_skill.id})
         db.session.commit()

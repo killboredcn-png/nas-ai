@@ -301,6 +301,31 @@ def add_long_term_memory(
     return {'success': True, 'memory': mem.to_dict()}
 
 
+def update_long_term_memory(
+    memory_id: int,
+    content: Optional[str] = None,
+    title: Optional[str] = None,
+    keywords: Optional[List[str]] = None,
+) -> dict:
+    """更新长期记忆，可部分更新。至少需提供 content、title、keywords 之一"""
+    mem = LongTermMemory.query.get(memory_id)
+    if not mem:
+        return {'success': False, 'error': '记忆不存在'}
+    if content is None and title is None and keywords is None:
+        return {'success': False, 'error': '至少需提供 content、title、keywords 之一进行更新'}
+    if content is not None:
+        content = (content or '').strip()
+        if not content:
+            return {'success': False, 'error': '记忆内容不能为空'}
+        mem.content = content
+    if title is not None:
+        mem.title = (title or '').strip() or None
+    if keywords is not None:
+        mem.keywords = keywords if keywords else _extract_keywords(mem.content or '', 10)
+    db.session.commit()
+    return {'success': True, 'memory': mem.to_dict(), 'action': 'update'}
+
+
 def delete_long_term_memory(memory_id: int) -> dict:
     """删除长期记忆"""
     mem = LongTermMemory.query.get(memory_id)

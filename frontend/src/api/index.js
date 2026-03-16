@@ -368,6 +368,11 @@ export const chatToolsAPI = {
  */
 export const planTasksAPI = {
   getAll: () => request(`${API_BASE}/plan-tasks`),
+  /** 解析 cron 表达式，返回可读的执行时间展示 */
+  parseSchedule: (cronExpression, runOnce) =>
+    request(
+      `${API_BASE}/plan-tasks/parse-schedule?cron_expression=${encodeURIComponent(cronExpression || '')}&run_once=${runOnce ? 'true' : 'false'}`
+    ),
   create: (data) =>
     request(`${API_BASE}/plan-tasks`, {
       method: 'POST',

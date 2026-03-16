@@ -30,6 +30,33 @@ def _validate_cron(expr: str) -> bool:
         return False
 
 
+@plan_tasks_bp.route('/plan-tasks/parse-schedule', methods=['GET'])
+@login_required
+def parse_schedule():
+    """解析 cron 表达式，返回可读的执行时间展示（用于表单预览）"""
+    cron_expr = (request.args.get('cron_expression') or '').strip()
+    run_once = request.args.get('run_once', 'false').lower() in ('true', '1', 'yes')
+    if not cron_expr:
+        return jsonify({'success': True, 'schedule_display': ''}), 200
+    if not _validate_cron(cron_expr):
+        return jsonify({'success': False, 'error': 'cron 表达式格式错误', 'schedule_display': ''}), 400
+    try:
+        from croniter import croniter
+        from utils.datetime_utils import now_beijing
+        from datetime import datetime
+        now = now_beijing()
+        cron = croniter(cron_expr, now, ret_type=datetime)
+        next_run = cron.get_next(datetime)
+        fmt = f'{next_run.year}年{next_run.month}月{next_run.day}日 {next_run.hour:02d}:{next_run.minute:02d}'
+        if run_once:
+            display = f'{fmt}执行'
+        else:
+            display = f'下次执行：{fmt}'
+        return jsonify({'success': True, 'schedule_display': display}), 200
+    except Exception as e:
+        return jsonify({'success': False, 'error': str(e), 'schedule_display': ''}), 400
+
+
 @plan_tasks_bp.route('/plan-tasks', methods=['GET'])
 @login_required
 def get_plan_tasks():
