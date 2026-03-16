@@ -9,9 +9,10 @@ from app.models.base import db
 # 项目根目录（backend/app/models -> backend -> project_root）
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 _WORKSPACE_DIR = os.path.normpath(os.path.join(_PROJECT_ROOT, 'workspace'))
+_LOGS_DIR = os.path.normpath(os.path.join(_PROJECT_ROOT, 'backend', 'logs'))
 
-# 文件操作技能默认 allowed_dirs：workspace 可读写（soul.md、rules.md、memory/ 等，长期记忆已迁移至数据库）
-FILE_SKILL_DEFAULT_ALLOWED_DIRS = f"{_WORKSPACE_DIR} rw"
+# 文件操作技能默认 allowed_dirs：workspace + 项目日志目录 可读写
+FILE_SKILL_DEFAULT_ALLOWED_DIRS = f"{_WORKSPACE_DIR} rw\n{_LOGS_DIR} rw"
 
 
 class Skill(db.Model):
@@ -245,10 +246,30 @@ class Skill(db.Model):
         if file_skill:
             for name in ['list_directory', 'read_file', 'write_file', 'move_file', 'create_file', 'create_directory', 'delete_file', 'delete_directory']:
                 Tool.query.filter_by(name=name).update({'skill_id': file_skill.id})
-            # 初始化 allowed_dirs：workspace 可读写（含 soul.md、rules.md、memory/）
+            # 初始化 allowed_dirs：workspace + 项目日志目录 可读写
             if not file_skill.config or not file_skill.config.get('allowed_dirs'):
                 file_skill.config = file_skill.config or {}
                 file_skill.config['allowed_dirs'] = FILE_SKILL_DEFAULT_ALLOWED_DIRS
+            else:
+                # 已有配置时，确保项目日志目录在允许列表中
+                allowed = file_skill.config.get('allowed_dirs', '')
+                norm_logs = os.path.normpath(os.path.abspath(_LOGS_DIR))
+                has_logs = False
+                for line in allowed.strip().splitlines():
+                    line = line.strip()
+                    if not line or line.startswith('#'):
+                        continue
+                    idx = line.rfind(' ')
+                    if idx > 0:
+                        path_part = line[:idx].strip()
+                        try:
+                            if os.path.normpath(os.path.abspath(path_part)) == norm_logs:
+                                has_logs = True
+                                break
+                        except (OSError, ValueError):
+                            pass
+                if not has_logs:
+                    file_skill.config['allowed_dirs'] = (allowed.rstrip() + '\n' + f'{_LOGS_DIR} rw').lstrip()
         emby_skill = cls.query.filter_by(name='Emby').first()
         if emby_skill:
             for name in ['emby_search_media', 'emby_list_libraries', 'emby_get_recently_added', 'emby_get_item_detail']:

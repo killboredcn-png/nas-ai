@@ -42,12 +42,20 @@ class SystemContext(db.Model):
         }
 
     @classmethod
+    def get_project_logs_path(cls) -> str:
+        """获取项目日志目录的绝对路径（backend/logs）"""
+        backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+        return os.path.abspath(os.path.join(backend_dir, 'logs'))
+
+    @classmethod
     def init_default_contexts(cls):
-        """初始化默认系统上下文：工作目录 = workspace 绝对路径"""
+        """初始化默认系统上下文：工作目录、项目日志"""
         backend_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
         project_root = os.path.dirname(backend_dir)
         workspace_path = os.path.abspath(os.path.join(project_root, 'workspace'))
+        logs_path = os.path.abspath(os.path.join(backend_dir, 'logs'))
 
+        # 工作目录（可能已存在）
         existing = cls.query.filter_by(name='工作目录').first()
         if existing:
             if existing.value != workspace_path:
@@ -56,5 +64,16 @@ class SystemContext(db.Model):
         else:
             ctx = cls(name='工作目录', value=workspace_path)
             db.session.add(ctx)
+            db.session.commit()
+
+        # 项目日志：本项目的日志目录
+        existing_logs = cls.query.filter_by(name='项目日志').first()
+        if existing_logs:
+            if existing_logs.value != logs_path:
+                existing_logs.value = logs_path
+                db.session.commit()
+        else:
+            ctx_logs = cls(name='项目日志', value=logs_path)
+            db.session.add(ctx_logs)
             db.session.commit()
 

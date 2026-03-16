@@ -286,6 +286,10 @@ def create_app() -> Flask:
             SystemContext.init_default_contexts()
         except Exception as e:
             info(f"初始化系统上下文跳过：{e}")
+        try:
+            PlanTask.init_default_plan_tasks()
+        except Exception as e:
+            info(f"初始化默认计划任务跳过：{e}")
 
     # 初始化技能和工具（在表创建后，先工具后技能以关联）
     with app.app_context():
