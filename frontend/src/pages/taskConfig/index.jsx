@@ -68,6 +68,7 @@ function TaskConfig() {
 
   const handleSubmit = async (values) => {
     const payload = {
+      title: values.title?.trim(),
       task_type: values.task_type || 'message',
       message_content: values.message_content?.trim(),
       cron_expression: values.cron_expression?.trim(),
@@ -119,6 +120,7 @@ function TaskConfig() {
     setEditingTask(null)
     form.resetFields()
     form.setFieldsValue({
+      title: '',
       task_type: 'message',
       message_content: '',
       cron_expression: '0 9 * * *',
@@ -131,6 +133,7 @@ function TaskConfig() {
   const openEditModal = (task) => {
     setEditingTask(task)
     form.setFieldsValue({
+      title: task.title || '',
       task_type: task.task_type || 'message',
       message_content: task.message_content,
       cron_expression: task.cron_expression || '0 9 * * *',
@@ -176,6 +179,9 @@ function TaskConfig() {
               <div className="task-config-card-header">
                 <div className="task-config-card-title">
                   <span className="task-config-card-type">
+                    {task.title || '未命名'}
+                  </span>
+                  <span className="task-config-card-badge">
                     {TASK_TYPES.find((t) => t.value === task.task_type)?.label || '向 AI 发送'}
                   </span>
                   <span className="task-config-card-time">
@@ -247,6 +253,13 @@ function TaskConfig() {
         width={520}
       >
         <Form form={form} layout="vertical" onFinish={handleSubmit}>
+          <Form.Item
+            name="title"
+            label="任务标题"
+            rules={[{ required: true, message: '请输入任务标题' }]}
+          >
+            <Input placeholder="如：每日早报、定时提醒" />
+          </Form.Item>
           <Form.Item name="task_type" label="任务类型" rules={[{ required: true }]}>
             <Select options={TASK_TYPES} />
           </Form.Item>

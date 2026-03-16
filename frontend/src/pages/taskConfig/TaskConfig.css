@@ -85,12 +85,17 @@
 }
 
 .task-config-card-type {
+  font-weight: 600;
+  font-size: 15px;
+  color: var(--color-text-primary, #333);
+}
+
+.task-config-card-badge {
   font-size: 12px;
   color: var(--color-primary, #1677ff);
   background: rgba(22, 119, 255, 0.08);
   padding: 2px 8px;
   border-radius: 4px;
-  margin-right: 4px;
 }
 
 .task-config-card-time {
