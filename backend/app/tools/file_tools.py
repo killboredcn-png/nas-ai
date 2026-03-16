@@ -236,7 +236,7 @@ def _write_file_result_to_string(result, success):
 
 @ToolRegistry.register(
     name='write_file',
-    description='向指定文件写入内容，若文件存在则覆盖',
+    description='向指定文件写入内容。mode: overwrite=覆盖（默认），append=追加',
     result_to_string=_write_file_result_to_string,
     parameters={
         'type': 'object',
@@ -249,6 +249,12 @@ def _write_file_result_to_string(result, success):
                 'type': 'string',
                 'description': '要写入的文本内容'
             },
+            'mode': {
+                'type': 'string',
+                'description': '写入模式：overwrite=覆盖已有内容，append=追加到文件末尾',
+                'enum': ['overwrite', 'append'],
+                'default': 'overwrite'
+            },
             'encoding': {
                 'type': 'string',
                 'description': '文件编码，默认为 utf-8',
@@ -258,8 +264,8 @@ def _write_file_result_to_string(result, success):
         'required': ['path', 'content']
     }
 )
-def write_file(path: str, content: str, encoding: str = 'utf-8', skill_config: dict = None) -> dict:
-    """写入文件内容"""
+def write_file(path: str, content: str, mode: str = 'overwrite', encoding: str = 'utf-8', skill_config: dict = None) -> dict:
+    """写入文件内容，支持覆盖或追加"""
     allowed, need_check = _resolve_allowed_dirs(skill_config)
     if need_check:
         if not allowed:
@@ -267,13 +273,16 @@ def write_file(path: str, content: str, encoding: str = 'utf-8', skill_config: d
         ok, err = _is_path_allowed(path, need_write=True, allowed_dirs=allowed)
         if not ok:
             return {'error': err}
+    if mode not in ('overwrite', 'append'):
+        return {'error': f'无效的 mode：{mode}，应为 overwrite 或 append'}
     try:
         dir_path = os.path.dirname(path)
         if dir_path and not os.path.exists(dir_path):
             os.makedirs(dir_path, exist_ok=True)
-        with open(path, 'w', encoding=encoding) as f:
+        file_mode = 'a' if mode == 'append' else 'w'
+        with open(path, file_mode, encoding=encoding) as f:
             f.write(content)
-        return {'path': path, 'success': True}
+        return {'path': path, 'mode': mode, 'success': True}
     except PermissionError as e:
         return {'error': f'没有权限写入：{str(e)}'}
     except OSError as e:
@@ -296,7 +305,7 @@ def _move_file_result_to_string(result, success):
 
 @ToolRegistry.register(
     name='move_file',
-    description='移动或重命名文件/目录。支持批量：传入 operations 数组；或单次：传入 source 和 destination',
+    description='移动或重命名文件（仅支持文件，不支持目录）。支持批量：传入 operations 数组；或单次：传入 source 和 destination',
     result_to_string=_move_file_result_to_string,
     parameters={
         'type': 'object',
@@ -325,7 +334,7 @@ def _move_file_result_to_string(result, success):
     }
 )
 def move_file(source: str = None, destination: str = None, operations: list = None, skill_config: dict = None) -> dict:
-    """移动或重命名文件/目录，支持批量"""
+    """移动或重命名文件（仅支持文件），支持批量"""
     import shutil
 
     allowed, need_check = _resolve_allowed_dirs(skill_config)
@@ -343,6 +352,20 @@ def move_file(source: str = None, destination: str = None, operations: list = No
             return err2
         return None
 
+    def _do_move(src, dst):
+        if os.path.isdir(src):
+            return f'仅支持移动文件，不支持目录：{src}'
+        path_err = _check_move_paths(src, dst)
+        if path_err:
+            return path_err
+        try:
+            shutil.move(src, dst)
+            return None
+        except PermissionError as e:
+            return f'没有权限：{str(e)}'
+        except OSError as e:
+            return f'移动失败：{str(e)}'
+
     if operations:
         done, failed = [], []
         for op in operations:
@@ -357,17 +380,11 @@ def move_file(source: str = None, destination: str = None, operations: list = No
             if not os.path.exists(src):
                 failed.append({'source': src, 'error': f'源不存在：{src}'})
                 continue
-            path_err = _check_move_paths(src, dst)
-            if path_err:
-                failed.append({'source': src, 'error': path_err})
-                continue
-            try:
-                shutil.move(src, dst)
+            err = _do_move(src, dst)
+            if err:
+                failed.append({'source': src, 'error': err})
+            else:
                 done.append({'source': src, 'destination': dst})
-            except PermissionError as e:
-                failed.append({'source': src, 'error': f'没有权限：{str(e)}'})
-            except OSError as e:
-                failed.append({'source': src, 'error': f'移动失败：{str(e)}'})
         if failed and not done:
             return {'error': failed[0].get('error', '移动失败'), 'done': done, 'failed': failed}
         return {'done': done, 'failed': failed if failed else None}
@@ -376,16 +393,10 @@ def move_file(source: str = None, destination: str = None, operations: list = No
         return {'error': '请提供 source 和 destination，或 operations 数组'}
     if not os.path.exists(source):
         return {'error': f'源不存在：{source}'}
-    path_err = _check_move_paths(source, destination)
-    if path_err:
-        return {'error': path_err}
-    try:
-        shutil.move(source, destination)
-        return {'source': source, 'destination': destination, 'success': True}
-    except PermissionError as e:
-        return {'error': f'没有权限：{str(e)}'}
-    except OSError as e:
-        return {'error': f'移动失败：{str(e)}'}
+    err = _do_move(source, destination)
+    if err:
+        return {'error': err}
+    return {'source': source, 'destination': destination, 'success': True}
 
 
 def _create_file_result_to_string(result, success):
@@ -394,32 +405,36 @@ def _create_file_result_to_string(result, success):
     err = result.get('error')
     if err:
         return err
-    typ = '目录' if result.get('is_directory') else '文件'
-    return f"已创建{typ}：{result.get('path', '')}"
+    return f"已创建文件：{result.get('path', '')}"
 
 
 @ToolRegistry.register(
     name='create_file',
-    description='创建新文件或空目录',
+    description='创建新文件（仅创建文件，不创建目录）。可选 content 参数，创建时直接写入内容',
     result_to_string=_create_file_result_to_string,
     parameters={
         'type': 'object',
         'properties': {
             'path': {
                 'type': 'string',
-                'description': '要创建的文件或目录的完整路径'
+                'description': '要创建的文件的完整路径'
             },
-            'is_directory': {
-                'type': 'boolean',
-                'description': '是否创建目录',
-                'default': False
+            'content': {
+                'type': 'string',
+                'description': '可选，创建时写入的文本内容。不传则创建空文件',
+                'default': ''
+            },
+            'encoding': {
+                'type': 'string',
+                'description': '文件编码（仅当有 content 时生效），默认为 utf-8',
+                'default': 'utf-8'
             }
         },
         'required': ['path']
     }
 )
-def create_file(path: str, is_directory: bool = False, skill_config: dict = None) -> dict:
-    """创建新文件或空目录"""
+def create_file(path: str, content: str = '', encoding: str = 'utf-8', skill_config: dict = None) -> dict:
+    """创建新文件，可选创建时写入内容"""
     allowed, need_check = _resolve_allowed_dirs(skill_config)
     if need_check:
         if not allowed:
@@ -430,14 +445,58 @@ def create_file(path: str, is_directory: bool = False, skill_config: dict = None
     if os.path.exists(path):
         return {'error': f'路径已存在：{path}'}
     try:
-        if is_directory:
-            os.makedirs(path, exist_ok=True)
-        else:
-            dir_path = os.path.dirname(path)
-            if dir_path and not os.path.exists(dir_path):
-                os.makedirs(dir_path, exist_ok=True)
-            open(path, 'a').close()
-        return {'path': path, 'is_directory': is_directory, 'success': True}
+        dir_path = os.path.dirname(path)
+        if dir_path and not os.path.exists(dir_path):
+            return {'error': f'父目录不存在：{dir_path}，create_file 不创建目录，请先用 create_directory 创建'}
+        with open(path, 'w', encoding=encoding) as f:
+            f.write(content or '')
+        return {'path': path, 'success': True}
+    except PermissionError as e:
+        return {'error': f'没有权限创建：{str(e)}'}
+    except OSError as e:
+        return {'error': f'创建失败：{str(e)}'}
+
+
+def _create_directory_result_to_string(result, success):
+    if not success or result is None:
+        return result.get('error', '创建失败') if isinstance(result, dict) else str(result)
+    err = result.get('error')
+    if err:
+        return err
+    return f"已创建目录：{result.get('path', '')}"
+
+
+@ToolRegistry.register(
+    name='create_directory',
+    description='创建目录（含多级父目录）',
+    result_to_string=_create_directory_result_to_string,
+    parameters={
+        'type': 'object',
+        'properties': {
+            'path': {
+                'type': 'string',
+                'description': '要创建的目录的完整路径'
+            }
+        },
+        'required': ['path']
+    }
+)
+def create_directory(path: str, skill_config: dict = None) -> dict:
+    """创建目录"""
+    allowed, need_check = _resolve_allowed_dirs(skill_config)
+    if need_check:
+        if not allowed:
+            return {'error': '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
+        ok, err = _is_path_allowed(path, need_write=True, allowed_dirs=allowed)
+        if not ok:
+            return {'error': err}
+    if os.path.exists(path):
+        if os.path.isdir(path):
+            return {'path': path, 'success': True, 'existed': True}
+        return {'error': f'路径已存在且为文件：{path}'}
+    try:
+        os.makedirs(path, exist_ok=True)
+        return {'path': path, 'success': True}
     except PermissionError as e:
         return {'error': f'没有权限创建：{str(e)}'}
     except OSError as e:
@@ -450,35 +509,72 @@ def _delete_file_result_to_string(result, success):
     err = result.get('error')
     if err:
         return err
-    path = result.get('path', '')
-    typ = '目录' if result.get('is_directory') else '文件'
-    return f"已删除{typ}：{path}"
+    return f"已删除文件：{result.get('path', '')}"
 
 
 @ToolRegistry.register(
     name='delete_file',
-    description='删除指定文件或目录。目录需设置 recursive=True 才能删除非空目录',
+    description='删除指定文件（仅支持删除文件，不支持删除目录）',
     result_to_string=_delete_file_result_to_string,
     parameters={
         'type': 'object',
         'properties': {
             'path': {
                 'type': 'string',
-                'description': '要删除的文件或目录的完整路径'
-            },
-            'recursive': {
-                'type': 'boolean',
-                'description': '删除目录时是否递归删除（含子目录和文件），默认为 False',
-                'default': False
+                'description': '要删除的文件的完整路径'
             }
         },
         'required': ['path']
     }
 )
-def delete_file(path: str, recursive: bool = False, skill_config: dict = None) -> dict:
-    """删除文件或目录"""
-    import shutil
+def delete_file(path: str, skill_config: dict = None) -> dict:
+    """删除文件（仅支持文件）"""
+    allowed, need_check = _resolve_allowed_dirs(skill_config)
+    if need_check:
+        if not allowed:
+            return {'error': '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
+        ok, err = _is_path_allowed(path, need_write=True, allowed_dirs=allowed)
+        if not ok:
+            return {'error': err}
+    if not os.path.exists(path):
+        return {'error': f'路径不存在：{path}'}
+    if os.path.isdir(path):
+        return {'error': f'仅支持删除文件，不支持删除目录。请使用 delete_directory 删除空目录：{path}'}
+    try:
+        os.remove(path)
+        return {'path': path, 'success': True}
+    except PermissionError as e:
+        return {'error': f'没有权限删除：{str(e)}'}
+    except OSError as e:
+        return {'error': f'删除失败：{str(e)}'}
 
+
+def _delete_directory_result_to_string(result, success):
+    if not success or result is None:
+        return result.get('error', '删除失败') if isinstance(result, dict) else str(result)
+    err = result.get('error')
+    if err:
+        return err
+    return f"已删除目录：{result.get('path', '')}"
+
+
+@ToolRegistry.register(
+    name='delete_directory',
+    description='删除空目录。仅当目录为空时可删除，有文件或子目录时不可删除',
+    result_to_string=_delete_directory_result_to_string,
+    parameters={
+        'type': 'object',
+        'properties': {
+            'path': {
+                'type': 'string',
+                'description': '要删除的目录的完整路径'
+            }
+        },
+        'required': ['path']
+    }
+)
+def delete_directory(path: str, skill_config: dict = None) -> dict:
+    """删除空目录"""
     allowed, need_check = _resolve_allowed_dirs(skill_config)
     if need_check:
         if not allowed:
@@ -489,23 +585,12 @@ def delete_file(path: str, recursive: bool = False, skill_config: dict = None) -
     if not os.path.exists(path):
         return {'error': f'路径不存在：{path}'}
     if os.path.isfile(path):
-        try:
-            os.remove(path)
-            return {'path': path, 'success': True}
-        except PermissionError as e:
-            return {'error': f'没有权限删除：{str(e)}'}
-        except OSError as e:
-            return {'error': f'删除失败：{str(e)}'}
-    if os.path.isdir(path):
-        try:
-            if recursive:
-                shutil.rmtree(path)
-            else:
-                os.rmdir(path)
-            return {'path': path, 'is_directory': True, 'success': True}
-        except OSError as e:
-            import errno
-            if not recursive and getattr(e, 'errno', None) == errno.ENOTEMPTY:
-                return {'error': f'目录非空，请设置 recursive=True 递归删除：{path}'}
-            return {'error': f'删除失败：{str(e)}'}
-    return {'error': f'无法删除：{path}'}
+        return {'error': f'路径是文件，delete_directory 仅删除目录。请使用 delete_file 删除文件：{path}'}
+    try:
+        os.rmdir(path)
+        return {'path': path, 'success': True}
+    except OSError as e:
+        import errno
+        if getattr(e, 'errno', None) == errno.ENOTEMPTY:
+            return {'error': f'目录非空，无法删除。请先删除目录内的文件和子目录：{path}'}
+        return {'error': f'删除失败：{str(e)}'}

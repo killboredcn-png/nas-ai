@@ -56,12 +56,36 @@ function ChatToolConfig() {
   const [toolUsersLoading, setToolUsersLoading] = useState(false)
   const [usersModalOpen, setUsersModalOpen] = useState(false)
   const [usersModalTool, setUsersModalTool] = useState(null)
+  const [addUserUserId, setAddUserUserId] = useState('')
+  const [addUserName, setAddUserName] = useState('')
+  const [addUserLoading, setAddUserLoading] = useState(false)
   const [toggleLoading, setToggleLoading] = useState(null)
+  const [feishuConnectionStatus, setFeishuConnectionStatus] = useState({}) // tool_id -> ready
   const [form] = Form.useForm()
 
   useEffect(() => {
     fetchTools()
   }, [])
+
+  // 飞书连接状态：启用中的飞书工具需轮询，直到连接就绪
+  const fetchFeishuConnectionStatus = async () => {
+    try {
+      const res = await chatToolsAPI.getFeishuConnectionStatus()
+      if (res.success && res.data) {
+        setFeishuConnectionStatus(res.data)
+      }
+    } catch {
+      // 忽略错误，不影响主流程
+    }
+  }
+
+  useEffect(() => {
+    const enabledFeishu = tools.filter((t) => t.platform === 'feishu' && t.is_active)
+    if (enabledFeishu.length === 0) return
+    fetchFeishuConnectionStatus()
+    const timer = setInterval(fetchFeishuConnectionStatus, 5000)
+    return () => clearInterval(timer)
+  }, [tools])
 
   const fetchTools = async () => {
     try {
@@ -137,7 +161,10 @@ function ChatToolConfig() {
       setToggleLoading(tool.id)
       await chatToolsAPI.update(tool.id, { is_active: nextActive })
       message.success(nextActive ? '已启用' : '已停用')
-      fetchTools()
+      await fetchTools()
+      if (nextActive && tool.platform === 'feishu') {
+        fetchFeishuConnectionStatus()
+      }
     } catch (err) {
       message.error(err.message || '操作失败')
     } finally {
@@ -159,6 +186,34 @@ function ChatToolConfig() {
     setUsersModalOpen(false)
     setUsersModalTool(null)
     setToolUsers([])
+    setAddUserUserId('')
+    setAddUserName('')
+  }
+
+  const handleAddUser = async () => {
+    const toolId = usersModalTool?.id
+    if (!toolId) return
+    const userId = (addUserUserId || '').trim()
+    if (!userId) {
+      message.warning('请输入用户 ID')
+      return
+    }
+    try {
+      setAddUserLoading(true)
+      await chatToolsAPI.addUser(toolId, {
+        platform_user_id: userId,
+        platform_user_name: (addUserName || '').trim() || undefined,
+        platform: usersModalTool?.platform || 'feishu',
+      })
+      message.success('已添加')
+      setAddUserUserId('')
+      setAddUserName('')
+      fetchToolUsers(toolId)
+    } catch (err) {
+      message.error(err.message || '添加失败')
+    } finally {
+      setAddUserLoading(false)
+    }
   }
 
   const openAddModal = () => {
@@ -265,7 +320,7 @@ function ChatToolConfig() {
       if (res.success && res.session_id) {
         setTestSessionId(res.session_id)
         setTestStatus({ status: 'waiting' })
-        message.info('测试已启动，请在飞书中向应用发送一条消息')
+        message.info('测试已启动，请等待约 30 秒（待后端日志出现「飞书生产接收器已启动」）后再在飞书中发送消息', 6)
       } else {
         message.error(res.error || '启动测试失败')
       }
@@ -385,8 +440,20 @@ function ChatToolConfig() {
             >
               <div className="chat-tool-card-header">
                 <span className="platform-badge">{getPlatformLabel(tool.platform)}</span>
-                <span className={`status-badge ${tool.is_active ? 'active' : 'inactive'}`}>
-                  {tool.is_active ? '已启用' : '已停用'}
+                <span
+                  className={`status-badge ${
+                    tool.is_active
+                      ? tool.platform === 'feishu' && !feishuConnectionStatus[tool.id]
+                        ? 'connecting'
+                        : 'active'
+                      : 'inactive'
+                  }`}
+                >
+                  {tool.is_active
+                    ? tool.platform === 'feishu' && !feishuConnectionStatus[tool.id]
+                      ? '启用中'
+                      : '已启用'
+                    : '已停用'}
                 </span>
               </div>
               <h3 className="chat-tool-name">{tool.name}</h3>
@@ -664,12 +731,37 @@ function ChatToolConfig() {
         {(usersModalTool?.platform === 'feishu' || usersModalTool?.platform === 'wecom') ? (
           <>
             <p className="config-users-hint">
-              向机器人发送过消息的用户会出现在此列表，勾选「可主动通知」后 AI 可向该用户推送消息
+              向机器人发送过消息的用户会出现在此列表，也可手动添加。勾选「可主动通知」后 AI 可向该用户推送消息
             </p>
+            <div className="config-users-add-row" style={{ marginBottom: 16 }}>
+              <Space.Compact style={{ width: '100%' }}>
+                <Input
+                  placeholder={
+                    usersModalTool?.platform === 'feishu'
+                      ? '用户 Open ID（如 ou_xxx）'
+                      : '用户 ID（企业微信成员 ID）'
+                  }
+                  value={addUserUserId}
+                  onChange={(e) => setAddUserUserId(e.target.value)}
+                  onPressEnter={handleAddUser}
+                  style={{ flex: 1 }}
+                />
+                <Input
+                  placeholder="名称（选填）"
+                  value={addUserName}
+                  onChange={(e) => setAddUserName(e.target.value)}
+                  onPressEnter={handleAddUser}
+                  style={{ width: 120 }}
+                />
+                <Button type="primary" icon={<PlusOutlined />} loading={addUserLoading} onClick={handleAddUser}>
+                  添加
+                </Button>
+              </Space.Compact>
+            </div>
             {toolUsersLoading ? (
               <div className="config-users-loading">加载中...</div>
             ) : toolUsers.length === 0 ? (
-              <div className="config-users-empty">暂无用户，请先进行连接测试并让用户向应用发送消息</div>
+              <div className="config-users-empty">暂无用户，可手动添加或进行连接测试让用户向应用发送消息</div>
             ) : (
               <List
                 size="small"

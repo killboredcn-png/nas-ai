@@ -280,6 +280,13 @@ export const chatToolsAPI = {
     request(`${API_BASE}/chat-tools/test-feishu-status/${sessionId}`),
 
   /**
+   * 获取飞书连接就绪状态，用于区分「启用中」/「已启用」
+   * @returns {Promise<{success: boolean, data: Record<number, boolean>}>}
+   */
+  getFeishuConnectionStatus: () =>
+    request(`${API_BASE}/chat-tools/feishu-connection-status`),
+
+  /**
    * 停止飞书测试（终止 WebSocket 子进程）
    * @param {string} sessionId - 会话 ID
    */

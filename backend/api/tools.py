@@ -44,6 +44,12 @@ def update_skill(skill_id):
     if 'description' in data:
         skill.description = data['description']
     if 'is_active' in data:
+        # 若技能有必填参数但未配置，不允许启用
+        if data['is_active'] and not skill.is_configured:
+            return jsonify({
+                'success': False,
+                'error': '需要配置参数才能启用该技能，请先完成技能参数配置'
+            }), 400
         skill.is_active = data['is_active']
 
     try:

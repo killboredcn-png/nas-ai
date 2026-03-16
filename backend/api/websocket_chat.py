@@ -36,7 +36,9 @@ def _emit_with_sequence(event_name: str, data: Dict[str, Any], sequence_counter:
     """发送带 sequence 编号的事件，确保顺序"""
     sequence_counter[0] += 1
     data['sequence'] = sequence_counter[0]
-    logger.debug(f"发送事件 #{sequence_counter[0]}: {event_name}")
+    # response:chunk 过于频繁，不记录 debug 日志以降低噪音
+    if event_name != 'response:chunk':
+        logger.debug(f"发送事件 #{sequence_counter[0]}: {event_name}")
     emit(event_name, data)
 
 

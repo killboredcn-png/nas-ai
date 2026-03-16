@@ -56,67 +56,6 @@ def _get_user_id(server_url, api_key, config_user_id):
     return uid, None
 
 
-def _emby_result_to_string(result, success):
-    if not success or result is None:
-        return result.get('error', '请求失败') if isinstance(result, dict) else str(result)
-    err = result.get('error')
-    if err:
-        return err
-    name = result.get('ServerName', '')
-    version = result.get('Version', '')
-    return f'Emby 服务器：{name}，版本 {version}'
-
-
-@ToolRegistry.register(
-    name='emby_get_server_info',
-    description='获取 Emby 媒体服务器信息，包括服务器名称、版本等',
-    result_to_string=_emby_result_to_string,
-    parameters={
-        'type': 'object',
-        'properties': {},
-        'required': []
-    }
-)
-def emby_get_server_info(skill_config=None, **kwargs) -> dict:
-    """
-    获取 Emby 服务器信息
-    依赖技能配置：server_url（Emby 地址）、api_key（API 密钥）
-    """
-    config = skill_config or {}
-    server_url = (config.get('server_url') or '').rstrip('/')
-    api_key = config.get('api_key') or ''
-
-    if not server_url:
-        return {'error': '未配置 Emby 地址，请在技能管理中设置 server_url'}
-    if not api_key:
-        return {'error': '未配置 Emby API 密钥，请在技能管理中设置 api_key'}
-
-    url = f'{server_url}/System/Info'
-    headers = {'X-Emby-Token': api_key}
-
-    try:
-        resp = requests.get(url, headers=headers, timeout=10)
-        resp.raise_for_status()
-        data = resp.json()
-        return {
-            'ServerName': data.get('ServerName', ''),
-            'Version': data.get('Version', ''),
-            'Id': data.get('Id', ''),
-            'LocalAddress': data.get('LocalAddress', ''),
-            'OperatingSystem': data.get('OperatingSystem', ''),
-        }
-    except requests.exceptions.Timeout:
-        return {'error': f'连接超时：{server_url}'}
-    except requests.exceptions.ConnectionError:
-        return {'error': f'无法连接 Emby 服务器：{server_url}'}
-    except requests.exceptions.HTTPError as e:
-        if e.response is not None and e.response.status_code == 401:
-            return {'error': 'API 密钥无效或已过期'}
-        return {'error': f'请求失败：{str(e)}'}
-    except Exception as e:
-        return {'error': str(e)}
-
-
 def _search_result_to_string(result, success):
     """前端展示用：仅显示数量，AI 仍会收到完整 Items"""
     if not success or result is None:
@@ -267,7 +206,7 @@ def _item_detail_result_to_string(result, success):
 
 @ToolRegistry.register(
     name='emby_get_item_detail',
-    description='获取 Emby 中指定媒体项的详细信息（电影、剧集、单集等）',
+    description='获取 Emby 中指定媒体项的详细信息。剧集(Series)会返回：总季数、每季集数、最新一集（集数、名称、播出日期）',
     result_to_string=_item_detail_result_to_string,
     parameters={
         'type': 'object',
@@ -281,7 +220,7 @@ def _item_detail_result_to_string(result, success):
     }
 )
 def emby_get_item_detail(skill_config=None, item_id='', **kwargs) -> dict:
-    """获取媒体项详情，需通过 /Users/{UserId}/Items/{Id} 接口"""
+    """获取媒体项详情。剧集(Series)会额外返回：总季数、每季集数、最新一集信息"""
     cfg, err = _get_emby_config(skill_config)
     if err:
         return err
@@ -290,7 +229,63 @@ def emby_get_item_detail(skill_config=None, item_id='', **kwargs) -> dict:
     uid, err = _get_user_id(cfg['server_url'], cfg['api_key'], cfg.get('user_id'))
     if err:
         return {'error': err}
-    data, err = _emby_request(cfg['server_url'], cfg['api_key'], 'GET', f'/Users/{uid}/Items/{item_id}')
+    server_url, api_key = cfg['server_url'], cfg['api_key']
+    data, err = _emby_request(server_url, api_key, 'GET', f'/Users/{uid}/Items/{item_id}')
     if err:
         return {'error': err}
+    item_type = data.get('Type') or data.get('type') or ''
+    if item_type == 'Series':
+        # 获取季列表
+        seasons_data, err = _emby_request(
+            server_url, api_key, 'GET', f'/Users/{uid}/Items',
+            params={'ParentId': item_id, 'IncludeItemTypes': 'Season', 'SortBy': 'IndexNumber'}
+        )
+        seasons = []
+        if not err and seasons_data:
+            items = seasons_data.get('Items') or seasons_data.get('items') or []
+            for s in items:
+                sid = s.get('Id') or s.get('id')
+                idx = s.get('IndexNumber')
+                name = s.get('Name') or s.get('name') or ''
+                child_count = s.get('ChildCount')
+                if child_count is None and sid:
+                    ep_data, _ = _emby_request(
+                        server_url, api_key, 'GET', f'/Users/{uid}/Items',
+                        params={'ParentId': sid, 'IncludeItemTypes': 'Episode'}
+                    )
+                    if ep_data:
+                        eps = ep_data.get('Items') or ep_data.get('items') or []
+                        child_count = len(eps)
+                seasons.append({
+                    'season_number': idx,
+                    'season_name': name,
+                    'season_id': sid,
+                    'episode_count': child_count
+                })
+        data['SeasonCount'] = len(seasons)
+        data['Seasons'] = seasons
+        # 获取最新一集
+        latest_data, err = _emby_request(
+            server_url, api_key, 'GET', f'/Users/{uid}/Items',
+            params={
+                'ParentId': item_id,
+                'IncludeItemTypes': 'Episode',
+                'Recursive': 'true',
+                'SortBy': 'PremiereDate',
+                'SortOrder': 'Descending',
+                'Limit': 1
+            }
+        )
+        if not err and latest_data:
+            items = latest_data.get('Items') or latest_data.get('items') or []
+            if items:
+                ep = items[0]
+                data['LatestEpisode'] = {
+                    'id': ep.get('Id') or ep.get('id'),
+                    'name': ep.get('Name') or ep.get('name'),
+                    'season_number': ep.get('ParentIndexNumber'),
+                    'episode_number': ep.get('IndexNumber'),
+                    'premiere_date': ep.get('PremiereDate'),
+                    'overview': ep.get('Overview')
+                }
     return data

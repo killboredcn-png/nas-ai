@@ -5,7 +5,7 @@ from app.tools.base import ToolRegistry
 
 
 # 导入其他工具模块，确保它们被注册
-from app.tools import file_tools, emby_tools, tmdb_tools, moviepilot_tools, chat_tool_tools, plan_task_tools
+from app.tools import file_tools, emby_tools, tmdb_tools, moviepilot_tools, chat_tool_tools, plan_task_tools, docker_tools
 
 
 def get_all_tools():

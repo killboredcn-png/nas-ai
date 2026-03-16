@@ -143,6 +143,12 @@ def create_app() -> Flask:
                 if 'run_once' not in pt_cols:
                     db.session.execute(text('ALTER TABLE plan_task ADD COLUMN run_once BOOLEAN DEFAULT 0'))
                     db.session.commit()
+                if 'last_run_status' not in pt_cols:
+                    db.session.execute(text('ALTER TABLE plan_task ADD COLUMN last_run_status VARCHAR(20)'))
+                    db.session.commit()
+                if 'last_run_error' not in pt_cols:
+                    db.session.execute(text('ALTER TABLE plan_task ADD COLUMN last_run_error TEXT'))
+                    db.session.commit()
 
             # 迁移：plan_task 的 scheduled_time 改为可空（SQLite 需重建表）
             if inspector.has_table('plan_task') and 'sqlite' in str(db.engine.url):

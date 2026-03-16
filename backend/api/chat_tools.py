@@ -14,6 +14,7 @@ from services.feishu_receiver import (
     get_test_status as feishu_get_status,
     stop_test as feishu_stop_test,
     sync_production_receivers,
+    get_feishu_connection_status,
 )
 
 
@@ -47,6 +48,17 @@ def get_chat_tools():
         'success': True,
         'data': [t.to_dict() for t in tools]
     }), 200
+
+
+@chat_tools_bp.route('/chat-tools/feishu-connection-status', methods=['GET'])
+@login_required
+def get_feishu_connection_status_api():
+    """
+    获取飞书工具连接就绪状态，供前端区分「启用中」/「已启用」
+    返回 { tool_id: ready }，ready=True 表示 WebSocket 已连接可接收消息
+    """
+    status = get_feishu_connection_status()
+    return jsonify({'success': True, 'data': status}), 200
 
 
 @chat_tools_bp.route('/chat-tools', methods=['POST'])

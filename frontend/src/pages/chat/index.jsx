@@ -16,7 +16,7 @@ import AssistantMessageContent from '../../components/AssistantMessageContent'
 import { modelsAPI, chatAPI } from '../../api'
 import { wsService } from '../../utils/websocket'
 import ConnectionStatus from '../../components/ConnectionStatus'
-import { formatToolResultForDisplay } from '../../utils/toolDisplay'
+import { formatToolResultForDisplay, sanitizeToolDisplayText } from '../../utils/toolDisplay'
 
 function Chat() {
   const location = useLocation()
@@ -346,10 +346,14 @@ function Chat() {
         }
       }
 
-      const displayContent = markdown || (() => {
+      let displayContent = markdown || (() => {
         const text = summary || formatToolResultForDisplay(tool_name, result, success)
         return `> ${String(text).replace(/\n/g, '\n> ')}\n\n`
       })()
+      const innerText = displayContent.replace(/^>\s?/gm, '').replace(/\n+$/, '').trim()
+      if (sanitizeToolDisplayText(innerText, tool_name) !== innerText) {
+        displayContent = `> ${sanitizeToolDisplayText(innerText, tool_name)}\n\n`
+      }
 
       const streamingRef = streamingMessageRef.current
       if (streamingRef?.parts) {
@@ -791,9 +795,16 @@ function Chat() {
                 </div>
                 <div className="message-content">
                   <div className="message-role">
-                    {msg.role === 'user'
-                      ? (msg.platform_user_name || '你')
-                      : activeModel?.name}
+                    {msg.role === 'user' ? (
+                      <>
+                        {isChatToolSession && activeSession?.chat_tool_name && (
+                          <span className="message-chat-tool-tag">{activeSession.chat_tool_name}</span>
+                        )}
+                        {msg.platform_user_name || '你'}
+                      </>
+                    ) : (
+                      activeModel?.name
+                    )}
                   </div>
                   <div className="message-text">
                     {msg.role === 'user' ? (

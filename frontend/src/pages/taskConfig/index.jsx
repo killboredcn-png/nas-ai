@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Button, Input, Modal, message, Form, Switch, Popconfirm, Card, Space, Select } from 'antd'
-import { PlusOutlined, EditOutlined, DeleteOutlined, PlayCircleOutlined, ClockCircleOutlined } from '@ant-design/icons'
+import { PlusOutlined, EditOutlined, DeleteOutlined, PlayCircleOutlined, ClockCircleOutlined, CheckCircleOutlined, CloseCircleOutlined } from '@ant-design/icons'
 import { planTasksAPI } from '../../api'
 import cronstrue from 'cronstrue/i18n'
 import './TaskConfig.css'
@@ -190,11 +190,27 @@ function TaskConfig() {
               <div className="task-config-card-content">
                 {task.message_content}
               </div>
-              {task.last_run_at && (
-                <div className="task-config-card-footer">
-                  上次执行：{new Date(task.last_run_at).toLocaleString('zh-CN')}
-                </div>
-              )}
+              <div className="task-config-card-footer task-config-execution-status">
+                {task.last_run_at ? (
+                  <>
+                    <span className="task-config-last-run">
+                      {task.last_run_status === 'success' ? (
+                        <CheckCircleOutlined className="task-config-status-success" title="上次执行成功" />
+                      ) : task.last_run_status === 'failed' ? (
+                        <CloseCircleOutlined className="task-config-status-failed" title="上次执行失败" />
+                      ) : null}
+                      上次执行：{new Date(task.last_run_at).toLocaleString('zh-CN')}
+                    </span>
+                    {task.last_run_status === 'failed' && task.last_run_error && (
+                      <span className="task-config-run-error" title={task.last_run_error}>
+                        失败原因：{task.last_run_error}
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <span className="task-config-never-run">尚未执行</span>
+                )}
+              </div>
             </Card>
           ))
         )}

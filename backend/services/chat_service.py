@@ -319,6 +319,7 @@ def _tool_result_to_markdown(tool_name: str, result: Any, error: str, summary: s
     """
     将工具执行结果转为 markdown 展示，由后端统一输出，前端直接渲染
     不输出工具名（避免与 AI 前文重复），仅输出结果块，末尾留空行与后续内容分隔
+    禁止直接输出 JSON，统一使用人类可读的简要描述
     """
     MAX_LEN = 500
 
@@ -327,33 +328,51 @@ def _tool_result_to_markdown(tool_name: str, result: Any, error: str, summary: s
             return s or ''
         return s[:n] + '...'
 
-    text = summary if (summary and str(summary).strip()) else None
-    if text is None:
+    def _generic_fallback() -> str:
+        """通用兜底：根据结果结构生成可读文本，绝不输出 JSON"""
         if error:
-            text = str(error)
-        elif result is None:
-            text = '执行中...'
-        elif isinstance(result, str):
-            text = result
-        elif isinstance(result, dict):
-            if result.get('skill') and isinstance(result.get('tools'), list):
-                tools = result['tools']
-                lines = [f"技能「{result.get('skill', '')}」下共有 {len(tools)} 个工具"]
-                for t in tools[:10]:
-                    lines.append(f"- **{t.get('name', '')}**：{t.get('description', '') or ''}")
-                if len(tools) > 10:
-                    lines.append(f"- ... 还有 {len(tools) - 10} 个")
-                text = '\n'.join(lines)
-            elif result.get('content'):
-                text = str(result['content'])
-            elif result.get('path'):
-                text = str(result['path'])
-            elif result.get('error'):
-                text = str(result['error'])
-            else:
-                text = json.dumps(result, ensure_ascii=False)
+            return str(error)
+        if result is None:
+            return '执行中...'
+        if isinstance(result, str):
+            return result
+        if isinstance(result, list):
+            return f'共 {len(result)} 项'
+        if isinstance(result, dict):
+            if result.get('error'):
+                return str(result['error'])
+            items = result.get('data') or result.get('results') or result.get('list') or result.get('items') or []
+            if isinstance(items, list):
+                total = result.get('total', len(items))
+                return f'共 {total} 项'
+            if result.get('path'):
+                return str(result['path'])
+            if result.get('content'):
+                return str(result['content'])[:200]
+        return '已执行'
+
+    def _looks_like_json(s: str) -> bool:
+        if not s or len(s) < 20:
+            return False
+        t = str(s).strip()
+        if not (t.startswith('[') or t.startswith('{')):
+            return False
+        return ':' in t or '"' in t or "'" in t
+
+    text = summary if (summary and str(summary).strip()) else None
+    if text and _looks_like_json(text):
+        text = None
+    if text is None:
+        if isinstance(result, dict) and result.get('skill') and isinstance(result.get('tools'), list):
+            tools = result['tools']
+            lines = [f"技能「{result.get('skill', '')}」下共有 {len(tools)} 个工具"]
+            for t in tools[:10]:
+                lines.append(f"- **{t.get('name', '')}**：{t.get('description', '') or ''}")
+            if len(tools) > 10:
+                lines.append(f"- ... 还有 {len(tools) - 10} 个")
+            text = '\n'.join(lines)
         else:
-            text = str(result)
+            text = _generic_fallback()
 
     text = _truncate(str(text))
     block = text.replace(chr(10), chr(10) + '> ')
@@ -485,6 +504,8 @@ def _save_tool_call_result(
                 content['s'] = result.get('error', str(result)) if isinstance(result, dict) else str(result)
         except Exception as e:
             logger.warning(f"技能工具 {tool_name} result_to_string 失败: {e}")
+        if not content.get('s'):
+            content['s'] = _tool_result_to_markdown(tool_name, result, content.get('e'), '').replace('> ', '').replace('\n\n', '').strip() or '已执行'
     else:
         tool_info = get_tool(tool_name)
         if tool_info and callable(tool_info.get('result_to_string')):
@@ -492,6 +513,8 @@ def _save_tool_call_result(
                 content['s'] = tool_info['result_to_string'](result, success)
             except Exception as e:
                 logger.warning(f"工具 {tool_name} result_to_string 失败: {e}")
+        if not content.get('s'):
+            content['s'] = _tool_result_to_markdown(tool_name, result, content.get('e'), '').replace('> ', '').replace('\n\n', '').strip() or '已执行'
 
     _save_message(
         session_id=session_id,
