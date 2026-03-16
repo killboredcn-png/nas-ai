@@ -186,6 +186,26 @@ def create_app() -> Flask:
                     db.session.execute(text('ALTER TABLE long_term_memory ADD COLUMN title VARCHAR(200)'))
                     db.session.commit()
 
+            # 迁移：将会话中包含聊天工具消息（platform_message_id/platform_user_name）的旧会话标记为 source='chat_tool'，兼容历史数据
+            if inspector.has_table('chat_sessions') and inspector.has_table('chat_messages'):
+                try:
+                    cm_cols = [c['name'] for c in inspector.get_columns('chat_messages')]
+                    if 'platform_message_id' in cm_cols and 'platform_user_name' in cm_cols:
+                        result = db.session.execute(text("""
+                            UPDATE chat_sessions SET source = 'chat_tool'
+                            WHERE source = 'chat' AND id IN (
+                                SELECT DISTINCT session_id FROM chat_messages
+                                WHERE session_id IS NOT NULL
+                                  AND ((platform_message_id IS NOT NULL AND platform_message_id != '')
+                                       OR (platform_user_name IS NOT NULL AND platform_user_name != ''))
+                            )
+                        """))
+                        db.session.commit()
+                        if hasattr(result, 'rowcount') and result.rowcount:
+                            info(f"已迁移 {result.rowcount} 个聊天工具历史会话为 source=chat_tool")
+                except Exception as ex:
+                    info(f"迁移聊天工具历史会话失败: {ex}")
+
             # 迁移：plan_task 移除 chat_tool_id（若存在）
             if inspector.has_table('plan_task'):
                 pt_cols = [c['name'] for c in inspector.get_columns('plan_task')]

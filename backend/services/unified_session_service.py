@@ -80,3 +80,64 @@ def get_or_create_unified_session(
     db.session.commit()
     logger.info('[统一会话] 新建 session_id=%s model_id=%s', session.id, model_id)
     return session, None
+
+
+def get_or_create_chat_tool_session(
+    model_id: int,
+    chat_tool_id: int,
+    platform_user_id: str,
+    platform_user_name: Optional[str],
+    platform_chat_id: Optional[str] = None,
+    user_message: Optional[str] = None,
+    trigger_new_session: bool = False,
+    platform: str = 'feishu',
+) -> Tuple[Optional[ChatSession], Optional[str]]:
+    """
+    获取或创建聊天工具专用会话（source=chat_tool）
+    按 (model_id, chat_tool_id, platform_chat_id 或 chat_tool_user_id) 查找
+    """
+    from app.models.chat_tool_user import ChatToolUser
+
+    chat_tool_user = ChatToolUser.query.filter_by(
+        chat_tool_id=chat_tool_id, platform_user_id=platform_user_id
+    ).first()
+    if not chat_tool_user:
+        chat_tool_user = ChatToolUser(
+            chat_tool_id=chat_tool_id,
+            platform_user_id=platform_user_id,
+            platform_user_name=platform_user_name,
+            platform=platform,
+        )
+        db.session.add(chat_tool_user)
+        db.session.commit()
+    elif platform_user_name is not None and platform_user_name != chat_tool_user.platform_user_name:
+        chat_tool_user.platform_user_name = platform_user_name or None
+        db.session.commit()
+
+    q = ChatSession.query.filter_by(
+        model_id=model_id,
+        source='chat_tool',
+        chat_tool_id=chat_tool_id,
+    )
+    if platform_chat_id:
+        q = q.filter_by(platform_chat_id=platform_chat_id)
+    else:
+        q = q.filter_by(chat_tool_user_id=chat_tool_user.id)
+    last_session = q.order_by(ChatSession.updated_at.desc()).first()
+
+    if not _should_start_new_session(last_session, user_message, trigger_new_session):
+        return last_session, None
+
+    title = ((platform_user_name or '').strip() or '会话')[:10]
+    session = ChatSession(
+        model_id=model_id,
+        title=title or '会话',
+        source='chat_tool',
+        chat_tool_id=chat_tool_id,
+        chat_tool_user_id=chat_tool_user.id if not platform_chat_id else None,
+        platform_chat_id=platform_chat_id,
+    )
+    db.session.add(session)
+    db.session.commit()
+    logger.info('[统一会话] 新建聊天工具会话 session_id=%s chat_tool_id=%s', session.id, chat_tool_id)
+    return session, None
