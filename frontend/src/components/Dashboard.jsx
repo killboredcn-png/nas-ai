@@ -203,10 +203,8 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
   // 监听切换会话事件，同步更新 Dashboard 的 activeSession 状态
   useEffect(() => {
     const handleSwitchSession = (event) => {
-      const { session } = event.detail
-      if (session) {
-        setActiveSession(session)
-      }
+      const { session } = event.detail || {}
+      setActiveSession(session ?? null)
     }
 
     window.addEventListener('switchChatModel', handleSwitchSession)
@@ -294,27 +292,23 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
 
   const handleNewChat = async () => {
     try {
-      // 始终从 API 获取当前激活模型，避免使用本地 state（如选中历史会话后的 activeModel 会错）
       const { model: activatedModel } = await modelsAPI.getActive()
       if (!activatedModel) {
         message.warning('请先在模型配置中激活一个模型')
         return
       }
-      const data = await chatAPI.createSession(activatedModel.id)
-      const session = data.session
-
       setActiveModel(activatedModel)
-      setActiveSession(session)
-
-      navigate('/chat', { state: { newSession: session, newSessionModel: activatedModel } })
-      window.dispatchEvent(new CustomEvent('newChat', {
-        detail: { session, model: activatedModel }
+      setActiveSession(null)
+      navigate('/chat', { state: { newChat: true, newSessionModel: activatedModel } })
+      window.dispatchEvent(new CustomEvent('switchChatModel', {
+        detail: { model: activatedModel, session: null, messages: [] }
       }))
-      message.success('新会话已创建')
-      fetchSessions()
+      window.dispatchEvent(new CustomEvent('newChat', {
+        detail: { session: null, model: activatedModel }
+      }))
     } catch (err) {
-      console.error('创建会话失败:', err)
-      message.error('创建失败，请重试')
+      console.error('新对话失败:', err)
+      message.error('请重试')
     }
   }
 

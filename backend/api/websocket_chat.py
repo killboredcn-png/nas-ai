@@ -88,6 +88,7 @@ def _handle_chat_message(data: Dict[str, Any]):
     model_id = data.get('model_id')
     message = data.get('message', '').strip()
     session_id: Optional[int] = data.get('session_id')
+    force_new_session: bool = data.get('force_new_session', False)
     chat_mode = data.get('chat_mode', 'chat')  # 'chat' or 'task'
 
     if not message:
@@ -102,13 +103,13 @@ def _handle_chat_message(data: Dict[str, Any]):
     chat_session: Optional[ChatSession] = None
 
     try:
-        # 创建或获取会话（统一逻辑：跨天+1小时新建，否则用最新会话）
+        # 创建或获取会话：无 session_id 时由后端创建；force_new_session 表示用户点击新对话后发送，必须新建
         if not session_id:
             from services.unified_session_service import get_or_create_unified_session, NEW_SESSION_KEYWORD
             chat_session, err = get_or_create_unified_session(
                 model_id=model_id,
                 user_message=message,
-                trigger_new_session=(message or '').strip() == NEW_SESSION_KEYWORD,
+                trigger_new_session=force_new_session or (message or '').strip() == NEW_SESSION_KEYWORD,
                 initial_title=(message[:10] if message else None) or '会话',
             )
             if err or not chat_session:
