@@ -175,7 +175,7 @@ function Chat() {
       const hasToolParts = ref?.parts?.length > 0
       const hasTextContent = !!(data.content?.trim())
       const isToolFlowMidway = hasToolParts && !hasTextContent
-      const contentFromComplete = data.content?.trim() || ''
+      const contentFromComplete = (data.content?.trim() || '') + (data.aborted ? '\n\n*（已终止）*' : '')
 
       if (isToolFlowMidway) {
         setIsStreaming(false)
@@ -204,9 +204,12 @@ function Chat() {
                 if (data.content?.includes('系统：当前工具调用轮数超出')) {
                   parts.push({ k: 'text', c: '\n\n系统：当前工具调用轮数超出' })
                 }
+                if (data.aborted) {
+                  parts.push({ k: 'text', c: '\n\n*（已终止）*' })
+                }
                 finalContent = JSON.stringify({ t: 'a', p: parts })
               } else {
-                finalContent = data.content || msg.content || ''
+                finalContent = (data.content || msg.content || '') + (data.aborted ? '\n\n*（已终止）*' : '')
               }
               const hasContent = !!(finalContent?.trim())
               if (!hasContent) return null // 空内容流式消息完成时移除，避免渲染空消息
@@ -219,11 +222,12 @@ function Chat() {
               }
             }
             if (hasPlaceholder && !hasStreamingMsg && msg.id === 'loading-placeholder') {
-              const hasContent = !!(contentFromMsg?.trim())
+              const placeholderContent = contentFromMsg + (data.aborted ? '\n\n*（已终止）*' : '')
+              const hasContent = !!(placeholderContent?.trim())
               if (!hasContent) return null // 标记移除，避免渲染空消息
               return {
                 ...msg,
-                content: contentFromMsg,
+                content: placeholderContent,
                 loading: false,
                 isStreaming: false,
                 message_id: data.message_id
@@ -740,6 +744,18 @@ function Chat() {
     }
   }
 
+  // 中止 AI 生成
+  const handleStopGeneration = () => {
+    if (!activeModel || isChatToolSession) return
+    if (!sending && !isStreaming && !waitingForResponse && !waitingForAiAfterTool && !waitingForContent) return
+    try {
+      wsService.abort()
+      message.info('已终止生成')
+    } catch (err) {
+      console.error('终止失败:', err)
+    }
+  }
+
   // 处理点击"新对话"按钮：仅清空当前会话，不创建新会话；用户发送首条消息后由后端创建
   const handleNewChatButtonClick = async () => {
     if (activeSession && messages.length === 0 && !isChatToolSession) {
@@ -833,6 +849,7 @@ function Chat() {
         refreshing={refreshing}
         textareaRef={textareaRef}
         onSendMessage={handleSendMessage}
+        onStopGeneration={handleStopGeneration}
         onNewChatClick={handleNewChatButtonClick}
         onRefresh={handleRefresh}
         onKeyDown={handleKeyDown}

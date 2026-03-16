@@ -1,5 +1,5 @@
 import { Button } from 'antd'
-import { SendOutlined, EditOutlined, ReloadOutlined } from '@ant-design/icons'
+import { SendOutlined, EditOutlined, ReloadOutlined, StopOutlined } from '@ant-design/icons'
 import ConnectionStatus from '../../components/ConnectionStatus'
 
 export default function ChatInputArea({
@@ -14,6 +14,7 @@ export default function ChatInputArea({
   refreshing,
   textareaRef,
   onSendMessage,
+  onStopGeneration,
   onNewChatClick,
   onRefresh,
   onKeyDown,
@@ -27,6 +28,8 @@ export default function ChatInputArea({
     waitingForResponse ||
     waitingForAiAfterTool ||
     waitingForContent
+
+  const canStop = sending || isStreaming || waitingForResponse || waitingForAiAfterTool || waitingForContent
 
   return (
     <div className="input-area">
@@ -66,10 +69,10 @@ export default function ChatInputArea({
         />
         <Button
           type="primary"
-          className="send-btn"
-          icon={<SendOutlined />}
-          onClick={onSendMessage}
-          disabled={isInputDisabled || !inputMessage.trim()}
+          className={`send-btn ${canStop ? 'stop-btn' : ''}`}
+          icon={canStop ? <StopOutlined /> : <SendOutlined />}
+          onClick={canStop ? onStopGeneration : onSendMessage}
+          disabled={!canStop && (isInputDisabled || !inputMessage.trim())}
         />
       </div>
       <p className="input-hint">按 Enter 发送，Shift + Enter 换行</p>
