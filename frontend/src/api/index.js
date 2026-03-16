@@ -459,3 +459,11 @@ export const knowledgeAPI = {
   toggleContext: (id) =>
     request(`${API_BASE}/knowledge/contexts/${id}/toggle`, { method: 'POST' }),
 }
+
+/**
+ * 系统资源监控 API
+ */
+export const systemAPI = {
+  /** 获取系统资源占用（内存、CPU） */
+  getStats: () => request(`${API_BASE}/system/stats`),
+}

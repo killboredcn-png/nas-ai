@@ -7,7 +7,6 @@ import ChatMessageList from './ChatMessageList'
 import ChatInputArea from './ChatInputArea'
 import { authAPI, modelsAPI, chatAPI, chatToolsAPI } from '../../api'
 import { wsService } from '../../utils/websocket'
-import { formatToolResultForDisplay, sanitizeToolDisplayText } from '../../utils/toolDisplay'
 
 function Chat() {
   const location = useLocation()
@@ -264,8 +263,6 @@ function Chat() {
       setWaitingForResponse(false)
       setWaitingForContent(false)
 
-      const callingMarkdown = '> 执行中...\n\n'
-
       if (!streamingMessageRef.current) {
         streamingMessageRef.current = {
           id: Date.now(),
@@ -289,8 +286,12 @@ function Chat() {
         ref.content = ''
       }
       const toolPart = {
-        k: 'text',
-        c: callingMarkdown,
+        k: 'tool',
+        tool_name: tool_name,
+        arguments: args || {},
+        status: 'calling',
+        result: null,
+        error: null,
         call_id: effectiveCallId
       }
       ref.parts.push(toolPart)
@@ -307,7 +308,7 @@ function Chat() {
     }
 
     const handleWsToolExecuted = (data) => {
-      const { call_id, tool_name, result, success, session_id, summary, markdown } = data
+      const { call_id, tool_name, result, success, session_id, summary } = data
 
       if (toolCallsRef.current[call_id]) {
         toolCallsRef.current[call_id] = {
@@ -332,28 +333,57 @@ function Chat() {
         }
       }
 
-      let displayContent = markdown || (() => {
-        const text = summary || formatToolResultForDisplay(tool_name, result, success)
-        return `> ${String(text).replace(/\n/g, '\n> ')}\n\n`
-      })()
-      const innerText = displayContent.replace(/^>\s?/gm, '').replace(/\n+$/, '').trim()
-      if (sanitizeToolDisplayText(innerText, tool_name) !== innerText) {
-        displayContent = `> ${sanitizeToolDisplayText(innerText, tool_name)}\n\n`
+      const streamingRef = streamingMessageRef.current
+      const tc = toolCallsRef.current[call_id] || Object.values(toolCallsRef.current).find(
+        t => t.tool_name === tool_name && t.session_id === session_id && t.status === 'calling'
+      )
+      const existingArgs = tc?.arguments || {}
+
+      const toolPartUpdate = {
+        k: 'tool',
+        tool_name,
+        arguments: existingArgs,
+        status: success ? 'completed' : 'failed',
+        result: success ? result : null,
+        error: success ? null : (result?.error || '执行失败'),
+        summary: summary || null,
+        call_id
       }
 
-      const streamingRef = streamingMessageRef.current
+      const resolvePartIdx = (parts) => {
+        let idx = parts.findIndex(p => p.call_id === call_id)
+        if (idx >= 0) return idx
+        const fallbackId = Object.keys(toolCallsRef.current).find(
+          id => toolCallsRef.current[id].tool_name === tool_name &&
+                toolCallsRef.current[id].session_id === session_id &&
+                toolCallsRef.current[id].status === 'calling'
+        )
+        if (fallbackId) {
+          idx = parts.findIndex(p => p.call_id === fallbackId)
+        }
+        return idx
+      }
+
       if (streamingRef?.parts) {
-        const partIdx = streamingRef.parts.findIndex(p => p.call_id === call_id)
+        const partIdx = resolvePartIdx(streamingRef.parts)
         if (partIdx >= 0) {
-          streamingRef.parts[partIdx] = { k: 'text', c: displayContent }
+          const old = streamingRef.parts[partIdx]
+          streamingRef.parts[partIdx] = {
+            ...toolPartUpdate,
+            arguments: old?.arguments || toolPartUpdate.arguments
+          }
         }
       }
 
       setMessages(prev => prev.map(msg => {
-        const partIdx = msg.parts?.findIndex(p => p.call_id === call_id)
-        if (partIdx === undefined || partIdx < 0) return msg
+        const partIdx = resolvePartIdx(msg.parts || [])
+        if (partIdx < 0) return msg
         const newParts = [...(msg.parts || [])]
-        newParts[partIdx] = { k: 'text', c: displayContent }
+        const old = newParts[partIdx]
+        newParts[partIdx] = {
+          ...toolPartUpdate,
+          arguments: old?.arguments || toolPartUpdate.arguments
+        }
         return { ...msg, parts: newParts, loading: false }
       }))
 

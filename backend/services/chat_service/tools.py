@@ -65,6 +65,7 @@ def normalize_tool_call_for_display(j: Dict) -> Dict:
         return {
             'type': 'tool_call',
             'tool_name': j.get('n', ''),
+            'arguments': j.get('a', {}),
             'result': j.get('r'),
             'error': j.get('e'),
             'prompt': j.get('q'),

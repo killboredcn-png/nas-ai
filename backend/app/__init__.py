@@ -7,6 +7,7 @@ from flask_cors import CORS
 
 from api import test
 from api.auth import auth_bp
+from api.system import system_bp
 from api.models import models_bp
 from api.chat import chat_bp
 from api.knowledge import knowledge_bp
@@ -324,6 +325,7 @@ def create_app() -> Flask:
     # 注册蓝图（knowledge 需在 catch-all 之前注册）
     app.register_blueprint(test.test_bp)
     app.register_blueprint(auth_bp)
+    app.register_blueprint(system_bp)
     app.register_blueprint(models_bp, url_prefix='/api')
     app.register_blueprint(chat_bp, url_prefix='/api')
 

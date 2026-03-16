@@ -267,6 +267,9 @@
 .assistant-merged-part:first-child {
   margin-top: 0;
 }
+.assistant-tool-part {
+  margin: 10px 0;
+}
 .tool-inline {
   display: inline;
   padding: 2px 8px;
