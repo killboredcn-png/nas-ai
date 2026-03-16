@@ -293,7 +293,7 @@ class Skill(db.Model):
             for name in ['docker_container_list', 'docker_container_start', 'docker_container_stop',
                          'docker_container_restart', 'docker_container_delete', 'docker_container_inspect', 'docker_container_logs',
                          'docker_container_create_from_compose', 'docker_container_update_from_compose',
-                         'docker_image_list', 'docker_image_delete', 'docker_image_update_from_compose']:
+                         'docker_image_list', 'docker_image_pull', 'docker_image_delete', 'docker_image_update_from_compose']:
                 Tool.query.filter_by(name=name).update({'skill_id': docker_skill.id})
         memory_skill = cls.query.filter_by(name='记忆').first()
         if memory_skill:

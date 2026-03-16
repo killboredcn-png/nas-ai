@@ -47,6 +47,7 @@ const TOOL_DISPLAY_NAMES = {
   docker_container_create_from_compose: 'Compose 创建',
   docker_container_update_from_compose: 'Compose 更新',
   docker_image_list: '镜像列表',
+  docker_image_pull: '拉取镜像',
   docker_image_delete: '删除镜像',
   docker_image_update_from_compose: 'Compose 更新镜像',
   memory_add: '新增记忆',
@@ -99,6 +100,7 @@ const TOOL_DESCRIPTIONS = {
   docker_container_create_from_compose: '通过 docker-compose.yml 或 compose.yaml 文件创建并启动容器。创建容器仅支持 compose 方式',
   docker_container_update_from_compose: '通过 docker-compose.yml 或 compose.yaml 文件更新容器。修改 yml 后执行可重建并启动服务。更新容器仅支持 compose 方式',
   docker_image_list: '查询所有 Docker 镜像，返回仓库名、标签、ID、大小等信息',
+  docker_image_pull: '拉取镜像，依次尝试默认源、阿里云、腾讯云、DaoCloud、毫秒镜像、轩辕镜像',
   docker_image_delete: '删除指定镜像。多个镜像用逗号分隔。被容器使用的镜像需先删除容器或使用 force',
   docker_image_update_from_compose: '通过 compose 文件拉取最新镜像并重建容器。风险较高，仅支持 compose 方式',
   memory_add: '新增一条长期记忆',
@@ -167,6 +169,29 @@ export function formatToolResultForDisplay(toolName, result, success) {
 
   // 兜底：绝不输出 JSON
   return `调用了${displayName}`
+}
+
+/**
+ * 错误信息截取：最多显示最后 maxLines 行，避免渲染过长
+ * @param {string} error - 错误文本
+ * @param {number} maxLines - 最多显示行数，默认 5
+ * @returns {{ text: string, truncated: boolean, omittedLines: number }}
+ */
+export function truncateErrorForDisplay(error, maxLines = 5) {
+  if (error == null || typeof error !== 'string') {
+    return { text: String(error || ''), truncated: false, omittedLines: 0 }
+  }
+  const lines = error.trim().split('\n').filter(Boolean)
+  if (lines.length <= maxLines) {
+    return { text: error.trim(), truncated: false, omittedLines: 0 }
+  }
+  const lastLines = lines.slice(-maxLines)
+  const omitted = lines.length - maxLines
+  return {
+    text: lastLines.join('\n'),
+    truncated: true,
+    omittedLines: omitted
+  }
 }
 
 /** 若文本像 JSON 则替换为通用描述，避免渲染原始数据 */

@@ -636,6 +636,19 @@ class Tool(db.Model):
                 }
             },
             {
+                'name': 'docker_image_pull',
+                'description': '拉取 Docker 镜像。依次尝试默认源、阿里云、腾讯云、DaoCloud、毫秒镜像、轩辕镜像，全部失败才返回失败',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'image': {'type': 'string', 'description': '镜像名，如 nginx:latest、redis:alpine、mysql/mysql-server:8.0'}
+                    },
+                    'required': ['image']
+                }
+            },
+            {
                 'name': 'docker_image_list',
                 'description': '查询所有 Docker 镜像，返回仓库名、标签、ID、大小等信息',
                 'category': 'docker',

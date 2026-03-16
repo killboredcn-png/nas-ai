@@ -269,6 +269,8 @@
 }
 .assistant-tool-part {
   margin: 10px 0;
+  width: fit-content;
+  max-width: 100%;
 }
 .tool-inline {
   display: inline;

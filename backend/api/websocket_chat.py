@@ -11,6 +11,7 @@ from app.models.chat_message import ChatMessage
 from app.models.base import db
 from app.tools import get_all_tools, get_tool
 from app.tools.skill_executor import build_skills_tools_schema
+from services.chat_service.tools import truncate_error_for_ai
 from utils.logger import logger
 from utils.http_client import post_with_retry
 from config import Config
@@ -473,10 +474,14 @@ def _handle_tool_result(data: Dict[str, Any]):
             for tc in ai_tool_calls:
                 cid = tc.get('id')
                 if cid and cid in tool_results:
+                    tr = tool_results[cid]
+                    result_for_ai = truncate_error_for_ai(
+                        tr['result'], tr.get('tool_name', ''), tr.get('arguments'), max_lines=10
+                    )
                     tool_messages.append({
                         'role': 'tool',
                         'tool_call_id': cid,
-                        'content': json.dumps(tool_results[cid]['result'], ensure_ascii=False)
+                        'content': json.dumps(result_for_ai, ensure_ascii=False)
                     })
             messages.append(assistant_with_tools)
             messages.extend(tool_messages)
