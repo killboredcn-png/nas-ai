@@ -1,5 +1,6 @@
 """消息保存、历史、合并与会话标题"""
 import json
+import threading
 from typing import Any, Dict, List
 
 from app.models.base import db
@@ -11,7 +12,7 @@ from app.tools.skill_executor import is_skill_tool
 from utils.logger import logger
 from utils.http_client import post_with_retry
 
-from .constants import SESSION_TITLE_MSG_THRESHOLD, SESSION_TITLE_MAX_LEN
+from .constants import SESSION_TITLE_MAX_LEN
 from .tools import (
     is_tool_call_content,
     normalize_tool_call_for_display,
@@ -124,16 +125,24 @@ def save_tool_call(
     )
 
 
+# 正在生成标题的会话 ID 集合，防止同一会话重复触发
+_title_generating: set = set()
+_title_generating_lock = threading.Lock()
+
+
 def maybe_update_session_title(session_id: int, model_id: int) -> None:
-    """当会话消息数达到 5 条及以上时，调用 AI 生成标题（仅当标题仍为默认占位时）"""
+    """
+    AI 回复完成后调用：当用户消息数刚好为 2 时，后台异步用 AI 生成会话标题。
+    不阻塞对话，且同一会话不会重复触发。
+    """
     try:
         session = ChatSession.query.get(session_id)
         if not session:
             return
-        count = ChatMessage.query.filter_by(session_id=session_id).count()
-        if count < SESSION_TITLE_MSG_THRESHOLD:
+        user_count = ChatMessage.query.filter_by(session_id=session_id, role='user').count()
+        if user_count != 2:
             return
-        # 仅当标题仍为默认占位（首条用户消息前10字）时才生成，避免重复调用
+        # 去重：标题已非默认（已生成过）则跳过
         first_user = (
             ChatMessage.query.filter_by(session_id=session_id, role='user')
             .order_by(ChatMessage.created_at.asc())
@@ -141,8 +150,50 @@ def maybe_update_session_title(session_id: int, model_id: int) -> None:
         )
         default_title = ((first_user.content or '').strip() or '')[:SESSION_TITLE_MAX_LEN] if first_user else ''
         current_title = (session.title or '').strip()
-        if current_title and current_title != default_title:
-            return  # 已有非默认标题，不再生成
+        if current_title and current_title != '会话' and current_title != default_title:
+            return
+        # 去重：该会话正在生成中则跳过
+        with _title_generating_lock:
+            if session_id in _title_generating:
+                return
+            _title_generating.add(session_id)
+
+        def _run() -> None:
+            try:
+                from app import create_app
+                app = create_app()
+                with app.app_context():
+                    _do_update_session_title(session_id, model_id)
+            finally:
+                with _title_generating_lock:
+                    _title_generating.discard(session_id)
+
+        t = threading.Thread(target=_run, daemon=True)
+        t.start()
+    except Exception as e:
+        logger.warning(f"调度会话标题更新失败 session_id={session_id}: {e}")
+        with _title_generating_lock:
+            _title_generating.discard(session_id)
+
+
+def _do_update_session_title(session_id: int, model_id: int) -> None:
+    """后台执行：调用 AI 生成并更新会话标题"""
+    try:
+        session = ChatSession.query.get(session_id)
+        if not session:
+            return
+        user_count = ChatMessage.query.filter_by(session_id=session_id, role='user').count()
+        if user_count != 2:
+            return
+        first_user = (
+            ChatMessage.query.filter_by(session_id=session_id, role='user')
+            .order_by(ChatMessage.created_at.asc())
+            .first()
+        )
+        default_title = ((first_user.content or '').strip() or '')[:SESSION_TITLE_MAX_LEN] if first_user else ''
+        current_title = (session.title or '').strip()
+        if current_title and current_title != '会话' and current_title != default_title:
+            return
         model = AIModel.query.get(model_id)
         if not model:
             return
@@ -165,7 +216,7 @@ def maybe_update_session_title(session_id: int, model_id: int) -> None:
             *[{'role': m['role'], 'content': m['content']} for m in history_for_title],
             {'role': 'user', 'content': '请为以上对话设置一个标题，不超过10个字，直接回复标题即可。'},
         ]
-        api_base = model.api_base
+        api_base = (model.api_base or 'https://api.openai.com/v1').rstrip('/')
         headers = {
             'Content-Type': 'application/json',
             'Authorization': f'Bearer {model.api_key}',
@@ -181,7 +232,8 @@ def maybe_update_session_title(session_id: int, model_id: int) -> None:
             f'{api_base}/chat/completions',
             headers=headers,
             json=payload,
-            timeout=15,
+            timeout=60,
+            max_retries=0,
         )
         if resp.status_code != 200:
             return

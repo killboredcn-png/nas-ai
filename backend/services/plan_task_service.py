@@ -91,7 +91,7 @@ def _execute_message_task(task: PlanTask) -> Tuple[bool, Optional[str]]:
     _record_task_run(task, True)
 
     from services.chat_service import maybe_update_session_title
-    _maybe_update_session_title(session.id, session.model_id)
+    maybe_update_session_title(session.id, session.model_id)
 
     logger.info('[计划任务] 执行完成 task_id=%s session_id=%s', task.id, session.id)
     return True, None

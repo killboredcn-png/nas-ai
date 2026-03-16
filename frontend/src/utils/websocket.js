@@ -154,15 +154,20 @@ class WebSocketService {
 
   /**
    * 发送消息
+   * @param {number} modelId - 模型 ID
+   * @param {string} message - 消息内容
+   * @param {number|null} sessionId - 会话 ID，null 表示新会话
+   * @param {boolean} forceNewSession - 是否强制新建会话（用户点击新对话后发送首条消息时传 true）
    */
-  sendMessage(modelId, message, sessionId = null) {
+  sendMessage(modelId, message, sessionId = null, forceNewSession = false) {
     if (!this.socket?.connected) {
       throw new Error('WebSocket 未连接')
     }
     this.socket.emit('chat:message', {
       model_id: modelId,
       message,
-      session_id: sessionId
+      session_id: sessionId,
+      force_new_session: forceNewSession
     })
   }
 
