@@ -207,6 +207,111 @@ def docker_container_delete(skill_config=None, container=None, force=False, **kw
     return True, {'message': f'容器 {container} 已删除'}
 
 
+def _docker_inspect_json(skill_config, container):
+    """使用 docker inspect 获取容器完整配置"""
+    env, err = _get_docker_env(skill_config)
+    if err:
+        return False, err
+    args = ['inspect', '--format', '{{json .}}', container]
+    try:
+        proc = subprocess.run(
+            ['docker'] + args,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30
+        )
+        if proc.returncode != 0:
+            return False, {'error': proc.stderr.strip() or proc.stdout.strip() or f'退出码 {proc.returncode}'}
+        data = json.loads(proc.stdout.strip())
+        return True, data
+    except json.JSONDecodeError as e:
+        return False, {'error': f'解析 inspect 输出失败：{e}'}
+    except Exception as e:
+        return False, {'error': str(e)}
+
+
+def _extract_container_config(inspect_data):
+    """从 docker inspect 输出提取 ports、volumes、environment、networks"""
+    if isinstance(inspect_data, list):
+        inspect_data = inspect_data[0] if inspect_data else {}
+    config = inspect_data.get('Config') or {}
+    network_settings = inspect_data.get('NetworkSettings') or {}
+    mounts = inspect_data.get('Mounts') or []
+
+    # 端口映射
+    ports_raw = network_settings.get('Ports') or {}
+    ports = []
+    for container_port, host_bindings in (ports_raw or {}).items():
+        if host_bindings:
+            for h in host_bindings:
+                host_ip = (h.get('HostIp') or '0.0.0.0').strip()
+                host_port = h.get('HostPort', '')
+                if host_port:
+                    ports.append(f'{host_ip}:{host_port}->{container_port}')
+                else:
+                    ports.append(container_port)
+        else:
+            ports.append(container_port)
+
+    # 卷挂载
+    volumes = []
+    for m in mounts:
+        src = m.get('Source') or m.get('Name') or ''
+        dst = m.get('Destination') or ''
+        if src and dst:
+            volumes.append(f'{src}:{dst}')
+        elif dst:
+            volumes.append(dst)
+
+    # 环境变量
+    env_list = config.get('Env') or []
+    environment = {e.split('=', 1)[0]: e.split('=', 1)[1] if '=' in e else '' for e in env_list if e and '=' in e}
+
+    # 网络
+    networks_raw = network_settings.get('Networks') or {}
+    networks = {}
+    for net_name, net_info in networks_raw.items():
+        networks[net_name] = {
+            'ip_address': net_info.get('IPAddress') or '',
+            'gateway': net_info.get('Gateway') or '',
+            'mac_address': net_info.get('MacAddress') or '',
+        }
+
+    return {
+        'ports': ports,
+        'volumes': volumes,
+        'environment': environment,
+        'networks': networks,
+    }
+
+
+@ToolRegistry.register(
+    name='docker_container_inspect',
+    description='查询指定容器的配置信息，返回端口映射、卷挂载、环境变量、网络等',
+    parameters={
+        'type': 'object',
+        'properties': {
+            'container': {'type': 'string', 'description': '容器 ID 或名称'}
+        },
+        'required': ['container']
+    }
+)
+def docker_container_inspect(skill_config=None, container=None, **kwargs):
+    """查询容器配置"""
+    if not container:
+        return False, {'error': '请提供容器 ID 或名称'}
+    ok, data = _docker_inspect_json(skill_config, container)
+    if not ok:
+        return ok, data
+    config = _extract_container_config(data)
+    # 容器名称用于前端简略展示
+    name = (data[0] if isinstance(data, list) else data).get('Name', container)
+    if name and name.startswith('/'):
+        name = name[1:]
+    return True, {'container': name or container, 'config': config}
+
+
 @ToolRegistry.register(
     name='docker_container_logs',
     description='查看指定容器的日志输出',

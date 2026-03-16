@@ -32,6 +32,7 @@ const TOOL_DISPLAY_NAMES = {
   docker_container_stop: '停止容器',
   docker_container_restart: '重启容器',
   docker_container_delete: '删除容器',
+  docker_container_inspect: '查询容器配置',
   docker_container_logs: '查看日志',
   docker_container_create: '创建容器',
   docker_container_create_from_compose: 'Compose 启动',
@@ -93,6 +94,11 @@ export function formatToolResultForDisplay(toolName, result, success) {
   if (result.error) return String(result.error)
   if (result.content) return String(result.content).slice(0, 150)
   if (result.path) return String(result.path)
+
+  // 查询容器配置：只展示简略信息
+  if (toolName === 'docker_container_inspect' && result?.container) {
+    return `已获取 ${result.container} 容器配置`
+  }
 
   // 兜底：绝不输出 JSON
   return `调用了${displayName}`

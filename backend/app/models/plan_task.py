@@ -115,3 +115,24 @@ class PlanTask(db.Model):
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None,
         }
+
+    @classmethod
+    def init_default_plan_tasks(cls):
+        """初始化默认计划任务：清理项目日志（每月1号凌晨2点向 AI 发送清理指令）"""
+        from app.models.system_context import SystemContext
+
+        logs_path = SystemContext.get_project_logs_path()
+        message_content = f'清理一月以前的项目日志，日志目录：{logs_path}'
+
+        existing = cls.query.filter_by(title='清理项目日志').first()
+        if not existing:
+            task = cls(
+                title='清理项目日志',
+                task_type=TASK_TYPE_MESSAGE,
+                cron_expression='0 2 1 * *',  # 每月1号凌晨2点
+                run_once=False,
+                message_content=message_content,
+                is_active=True,
+            )
+            db.session.add(task)
+            db.session.commit()
