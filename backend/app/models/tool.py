@@ -545,7 +545,7 @@ class Tool(db.Model):
             },
             {
                 'name': 'get_current_time',
-                'description': '获取当前北京时间（格式：YYYY-MM-DD HH:MM:SS）。优先从网络 API 获取，确保时间准确',
+                'description': '获取当前北京时间（CST，格式：YYYY-MM-DD HH:MM:SS）',
                 'category': 'time',
                 'tool_type': 'general',
                 'parameters': {'type': 'object', 'properties': {}, 'required': []}
