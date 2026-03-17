@@ -123,8 +123,10 @@ def delete_session(session_id: int):
 @chat_bp.route('/chat/sessions', methods=['DELETE'])
 @login_required
 def delete_all_sessions():
-    """清空所有历史会话"""
+    """清空所有历史会话（含关联消息）"""
     try:
+        # 先删除关联消息，避免外键约束；再删除会话
+        ChatMessage.query.filter(ChatMessage.session_id.isnot(None)).delete(synchronize_session=False)
         ChatSession.query.delete(synchronize_session=False)
         db.session.commit()
         
