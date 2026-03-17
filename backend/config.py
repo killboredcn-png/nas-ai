@@ -31,8 +31,17 @@ class Config:
     # 调试模式 - 从环境变量读取，默认关闭
     DEBUG = os.environ.get('FLASK_DEBUG', 'False').lower() in ('true', '1', 'yes')
     
-    # 数据库配置
-    SQLALCHEMY_DATABASE_URI = os.environ.get('DATABASE_URL') or 'sqlite:///nas_ai.db'
+    # 数据库配置：可选 PostgreSQL，未配置时使用 SQLite
+    # PostgreSQL: DATABASE_URL=postgresql://user:password@host:5432/dbname
+    # SQLite: 不设置 DATABASE_URL 或留空
+    _db_url = os.environ.get('DATABASE_URL', '').strip()
+    if _db_url:
+        # 若为 postgresql:// 且未指定驱动，自动使用 psycopg2
+        if _db_url.startswith('postgresql://') and '+' not in _db_url.split('://')[0]:
+            _db_url = _db_url.replace('postgresql://', 'postgresql+psycopg2://', 1)
+        SQLALCHEMY_DATABASE_URI = _db_url
+    else:
+        SQLALCHEMY_DATABASE_URI = 'sqlite:///nas_ai.db'
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     
     # Session 配置
