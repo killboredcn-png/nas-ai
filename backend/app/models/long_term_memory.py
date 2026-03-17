@@ -2,8 +2,12 @@
 长期记忆数据模型
 存储为一个个记忆片段，支持关键字和 RAG 相似度检索
 """
-from datetime import datetime, timezone
 from app.models.base import db
+
+
+def _now_beijing():
+    from utils.datetime_utils import now_beijing
+    return now_beijing()
 
 
 class LongTermMemory(db.Model):
@@ -20,8 +24,8 @@ class LongTermMemory(db.Model):
     embedding = db.Column(db.JSON, nullable=True, comment='向量 embedding，用于 RAG 相似度检索')
     created_at = db.Column(
         db.DateTime,
-        default=lambda: datetime.now(timezone.utc),
-        comment='创建时间'
+        default=_now_beijing,
+        comment='创建时间（北京时间）'
     )
 
     def to_dict(self):

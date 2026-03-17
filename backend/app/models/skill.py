@@ -3,10 +3,16 @@
 技能可包含多个工具，AI 在聊天中通过技能调用工具
 """
 import os
-from datetime import datetime, timezone
 from app.models.base import db
 
 # 项目根目录（backend/app/models -> backend -> project_root）
+
+
+def _now_beijing():
+    from utils.datetime_utils import now_beijing
+    return now_beijing()
+
+
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 _WORKSPACE_DIR = os.path.normpath(os.path.join(_PROJECT_ROOT, 'workspace'))
 _LOGS_DIR = os.path.normpath(os.path.join(_PROJECT_ROOT, 'backend', 'logs'))
@@ -32,14 +38,14 @@ class Skill(db.Model):
     sort_order = db.Column(db.Integer, default=0, comment='排序顺序')
     created_at = db.Column(
         db.DateTime,
-        default=lambda: datetime.now(timezone.utc),
-        comment='创建时间'
+        default=_now_beijing,
+        comment='创建时间（北京时间）'
     )
     updated_at = db.Column(
         db.DateTime,
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
-        comment='更新时间'
+        default=_now_beijing,
+        onupdate=_now_beijing,
+        comment='更新时间（北京时间）'
     )
 
     # 关联工具

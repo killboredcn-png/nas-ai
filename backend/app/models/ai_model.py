@@ -1,10 +1,14 @@
 """
 AI模型配置模型
 """
-from datetime import datetime, timezone
 from typing import Optional, Dict, Any
 
 from app.models.base import db
+
+
+def _now_beijing():
+    from utils.datetime_utils import now_beijing
+    return now_beijing()
 
 
 class AIModel(db.Model):
@@ -18,11 +22,12 @@ class AIModel(db.Model):
     api_base = db.Column(db.String(256), nullable=True)
     avatar_url = db.Column(db.String(512), nullable=True)  # 模型头像 URL
     is_active = db.Column(db.Boolean, default=False)
-    created_at = db.Column(db.DateTime, default=lambda: datetime.now(timezone.utc))
+    created_at = db.Column(db.DateTime, default=_now_beijing, comment='创建时间（北京时间）')
     updated_at = db.Column(
         db.DateTime,
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc)
+        default=_now_beijing,
+        onupdate=_now_beijing,
+        comment='更新时间（北京时间）'
     )
 
     # 关系定义

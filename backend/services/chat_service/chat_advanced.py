@@ -28,7 +28,7 @@ def chat_advanced_with_history(
 ) -> Dict[str, Any]:
     """带外部历史的聊天函数"""
     if max_tool_iterations is None:
-        max_tool_iterations = Config.MAX_TOOL_ITERATIONS
+        max_tool_iterations = getattr(Config, 'MAX_TOOL_ITERATIONS', 10)
     try:
         from app.models.ai_model import AIModel
         model = AIModel.query.get(model_id)

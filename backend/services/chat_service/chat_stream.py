@@ -35,7 +35,7 @@ def chat_stream_advanced(
 ) -> Generator[Dict[str, Any], None, None]:
     """高级聊天函数（流式响应版本）"""
     if max_tool_iterations is None:
-        max_tool_iterations = Config.MAX_TOOL_ITERATIONS
+        max_tool_iterations = getattr(Config, 'MAX_TOOL_ITERATIONS', 10)
     try:
         from app.models.ai_model import AIModel
         from app.models.chat_session import ChatSession

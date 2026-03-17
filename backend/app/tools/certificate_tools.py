@@ -8,14 +8,16 @@
 
 import os
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Dict, Optional, Tuple
 
 from .base import ToolRegistry
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    """返回当前北京时间的 ISO 格式"""
+    from utils.datetime_utils import now_beijing
+    return now_beijing().isoformat()
 
 
 def _get_cfg(skill_config: Optional[Dict[str, Any]]) -> Dict[str, Any]:
