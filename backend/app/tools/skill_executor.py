@@ -44,7 +44,7 @@ def build_skills_tools_schema() -> List[Dict[str, Any]]:
                         },
                         "tool_name": {
                             "type": "string",
-                            "description": "当 action=execute 时必填，要执行的工具名称，如 list_directory、read_file"
+                            "description": "当 action=execute 时传入，要执行的工具名称。单工具技能（如时间）可不传，直接执行"
                         },
                         "arguments": {
                             "type": "object",
@@ -94,8 +94,13 @@ def execute_skill_tool(skill_slug: str, action: str, tool_name: str = None, argu
         return True, {"skill": skill.name, "tools": result}
 
     if action == "execute":
+        # 单工具技能：未提供 tool_name 时自动使用唯一工具
         if not tool_name:
-            return False, {"error": "action=execute 时必须提供 tool_name"}
+            tools = ToolModel.query.filter_by(skill_id=skill.id, is_active=True).all()
+            if len(tools) == 1:
+                tool_name = tools[0].name
+            else:
+                return False, {"error": "action=execute 时必须提供 tool_name"}
         # 校验工具属于该技能
         tool_model = ToolModel.query.filter_by(name=tool_name, skill_id=skill.id, is_active=True).first()
         if not tool_model:

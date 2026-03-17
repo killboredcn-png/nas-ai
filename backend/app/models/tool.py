@@ -544,6 +544,13 @@ class Tool(db.Model):
                 'parameters': {'type': 'object', 'properties': {}, 'required': []}
             },
             {
+                'name': 'get_current_time',
+                'description': '获取当前北京时间（CST，格式：YYYY-MM-DD HH:MM:SS）',
+                'category': 'time',
+                'tool_type': 'general',
+                'parameters': {'type': 'object', 'properties': {}, 'required': []}
+            },
+            {
                 'name': 'plan_task_list',
                 'description': '查询所有计划任务（含任务类型、cron、消息内容、是否启用）',
                 'category': 'plan_task',
@@ -873,7 +880,7 @@ class Tool(db.Model):
             return
 
         # 删除已废弃的工具
-        for name in ('get_current_time', 'plan_task_chat_tools', 'emby_get_server_info',
+        for name in ('plan_task_chat_tools', 'emby_get_server_info',
                      'moviepilot_subscribe_popular', 'moviepilot_subscribe_refresh', 'moviepilot_subscribe_search',
                      'moviepilot_bangumi_calendar', 'moviepilot_tmdb_trending', 'moviepilot_media_search',
                      'moviepilot_site_statistic',
