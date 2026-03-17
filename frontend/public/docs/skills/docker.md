@@ -39,6 +39,21 @@ sudo chown root:administrators /var/run/docker.sock
 
 > 注意：执行后若仍无权限，请确认运行 NAS AI 的用户已加入 `administrators` 群组。
 
+## 推荐配置（使用 Compose 时）
+
+若希望 AI 能读取并操作你本地的 docker-compose 文件，建议：
+
+1. **系统上下文**：在 知识库管理 → 系统上下文 中新增一条配置：
+   - 名称：`docker目录`
+   - 值：`/volume1/docker`（群晖 NAS 常见路径，请按实际目录填写）
+
+2. **文件操作技能**：在 技能管理 → 文件操作 → 允许的目录 中放行该目录，例如：
+   ```
+   /volume1/docker rw
+   ```
+
+配置后，AI 可读取该目录下的 compose 文件，并执行创建/更新容器等操作。
+
 ## 工具说明
 
 ### 容器管理
@@ -62,6 +77,7 @@ sudo chown root:administrators /var/run/docker.sock
 | docker_image_list | 查询镜像列表（可选按仓库名过滤） |
 | docker_image_pull | 拉取镜像，依次尝试默认源、阿里云、腾讯云、DaoCloud、毫秒镜像、轩辕镜像 |
 | docker_image_delete | 删除镜像（多个用逗号分隔，可选 force） |
+| docker_image_prune | 清理悬空镜像（无标签、未被引用的镜像） |
 | docker_image_update_from_compose | 通过 compose 拉取最新镜像并重建容器（风险较高，仅支持 compose） |
 
 ## 使用示例
@@ -81,6 +97,10 @@ sudo chown root:administrators /var/run/docker.sock
 - 「用 compose 文件更新服务」
 - 「修改 /path/to/docker-compose.yml 后重新部署」
 
+### 清理镜像
+
+- 「清理悬空镜像」「清理无用的 Docker 镜像」：使用 **docker_image_prune** 清理无标签、未被任何容器引用的镜像
+
 ### 拉取镜像
 
 - 使用 **docker_image_pull** 工具：AI 会依次尝试默认源、阿里云、腾讯云、DaoCloud、毫秒镜像、轩辕镜像，全部失败才返回失败
@@ -96,8 +116,4 @@ sudo chown root:administrators /var/run/docker.sock
 - 确认当前用户有访问 socket 的权限（如加入 `docker` 组）
 - **群晖 NAS**：参考上方「群晖 NAS 配置」中的 socket 权限设置
 
-### 拉取镜像超时
 
-- 在宿主机上手动编辑 `/etc/docker/daemon.json`，添加 `"registry-mirrors": ["https://docker.1ms.run"]`
-- 保存后执行 `sudo systemctl restart docker`
-- 常用镜像源：`https://docker.1ms.run`、`https://docker.xuanyuan.me`
