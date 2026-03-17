@@ -359,36 +359,40 @@ const SkillManager = () => {
           {showConfigPanel && hasConfigSchema && (
             <div className="skill-config-panel">
               <h4 className="skill-config-title">技能参数配置</h4>
-              <div className="skill-config-form">
-                {Object.entries(configSchema.properties).map(([key, schema]) => (
-                  <div key={key} className="skill-config-field">
-                    <label>
-                      {key}
-                      {configSchema.required?.includes(key) && <span className="required">*</span>}
-                      {schema.description && (
-                        <Tooltip title={schema.description} placement="top">
-                          <QuestionCircleOutlined className="skill-config-help-icon" />
-                        </Tooltip>
+              <div className="skill-config-form-scroll">
+                <div className="skill-config-form">
+                  {Object.entries(configSchema.properties).map(([key, schema]) => (
+                    <div key={key} className="skill-config-field">
+                      <label>
+                        {key}
+                        {configSchema.required?.includes(key) && <span className="required">*</span>}
+                        {schema.description && (
+                          <Tooltip title={schema.description} placement="top">
+                            <QuestionCircleOutlined className="skill-config-help-icon" />
+                          </Tooltip>
+                        )}
+                      </label>
+                      {schema.format === 'textarea' ? (
+                        <Input.TextArea
+                          placeholder={schema.description || key}
+                          value={configForm[key] ?? ''}
+                          onChange={(e) => updateConfigField(key, e.target.value)}
+                          rows={6}
+                          style={{ fontFamily: 'monospace' }}
+                        />
+                      ) : (
+                        <Input
+                          type={key.toLowerCase().includes('key') || key.toLowerCase().includes('password') ? 'password' : 'text'}
+                          placeholder={schema.description || key}
+                          value={configForm[key] ?? ''}
+                          onChange={(e) => updateConfigField(key, e.target.value)}
+                        />
                       )}
-                    </label>
-                    {schema.format === 'textarea' ? (
-                      <Input.TextArea
-                        placeholder={schema.description || key}
-                        value={configForm[key] ?? ''}
-                        onChange={(e) => updateConfigField(key, e.target.value)}
-                        rows={6}
-                        style={{ fontFamily: 'monospace' }}
-                      />
-                    ) : (
-                      <Input
-                        type={key.toLowerCase().includes('key') || key.toLowerCase().includes('password') ? 'password' : 'text'}
-                        placeholder={schema.description || key}
-                        value={configForm[key] ?? ''}
-                        onChange={(e) => updateConfigField(key, e.target.value)}
-                      />
-                    )}
-                  </div>
-                ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div className="skill-config-footer">
                 <Button type="primary" onClick={handleSaveConfig} loading={configSaving}>
                   保存配置
                 </Button>
