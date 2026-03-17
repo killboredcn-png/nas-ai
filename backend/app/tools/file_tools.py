@@ -6,6 +6,7 @@ from .base import ToolRegistry
 def _parse_allowed_dirs(config_str):
     """
     解析 allowed_dirs 配置，格式：每行 "路径 权限"，权限 r=只读，rw=读写
+    路径可为目录或文件：目录允许其下所有子路径；文件仅允许该文件本身
     返回 [(normalized_path, 'r'|'rw'), ...]
     """
     if not config_str or not isinstance(config_str, str):
@@ -31,7 +32,7 @@ def _parse_allowed_dirs(config_str):
 
 def _is_path_allowed(path: str, need_write: bool, allowed_dirs: list) -> tuple:
     """
-    检查路径是否在允许的目录中
+    检查路径是否在允许列表中。允许项可为目录（含子路径）或文件（仅精确匹配）
     allowed_dirs: [(abs_path, 'r'|'rw'), ...]
     返回 (allowed: bool, error_msg: str|None)
     """
@@ -52,8 +53,8 @@ def _is_path_allowed(path: str, need_write: bool, allowed_dirs: list) -> tuple:
                 return True, None
             if required == 'rw' and perm == 'rw':
                 return True, None
-            return False, f'路径 {path} 所在目录权限不足（需要 {required}，当前为 {perm}）'
-    return False, f'路径 {path} 不在允许的目录列表中'
+            return False, f'路径 {path} 权限不足（需要 {required}，当前为 {perm}）'
+    return False, f'路径 {path} 不在允许的路径列表中'
 
 
 def _resolve_allowed_dirs(skill_config: dict) -> tuple:
@@ -118,7 +119,7 @@ def list_directory(path: str, include_hidden: bool = False, skill_config: dict =
     allowed, need_check = _resolve_allowed_dirs(skill_config)
     if need_check:
         if not allowed:
-            return {'error': '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
+            return {'error': '已配置路径白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
         ok, err = _is_path_allowed(path, need_write=False, allowed_dirs=allowed)
         if not ok:
             return {'error': err}
@@ -205,7 +206,7 @@ def read_file(path: str, encoding: str = 'utf-8', skill_config: dict = None) -> 
     allowed, need_check = _resolve_allowed_dirs(skill_config)
     if need_check:
         if not allowed:
-            return {'error': '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
+            return {'error': '已配置路径白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
         ok, err = _is_path_allowed(path, need_write=False, allowed_dirs=allowed)
         if not ok:
             return {'error': err}
@@ -269,7 +270,7 @@ def write_file(path: str, content: str, mode: str = 'overwrite', encoding: str =
     allowed, need_check = _resolve_allowed_dirs(skill_config)
     if need_check:
         if not allowed:
-            return {'error': '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
+            return {'error': '已配置路径白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
         ok, err = _is_path_allowed(path, need_write=True, allowed_dirs=allowed)
         if not ok:
             return {'error': err}
@@ -343,7 +344,7 @@ def move_file(source: str = None, destination: str = None, operations: list = No
         if not need_check:
             return None
         if not allowed:
-            return '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'
+            return '已配置路径白名单但未解析到有效条目，请检查 allowed_dirs 格式'
         ok1, err1 = _is_path_allowed(src, need_write=True, allowed_dirs=allowed)
         if not ok1:
             return err1
@@ -438,7 +439,7 @@ def create_file(path: str, content: str = '', encoding: str = 'utf-8', skill_con
     allowed, need_check = _resolve_allowed_dirs(skill_config)
     if need_check:
         if not allowed:
-            return {'error': '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
+            return {'error': '已配置路径白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
         ok, err = _is_path_allowed(path, need_write=True, allowed_dirs=allowed)
         if not ok:
             return {'error': err}
@@ -486,7 +487,7 @@ def create_directory(path: str, skill_config: dict = None) -> dict:
     allowed, need_check = _resolve_allowed_dirs(skill_config)
     if need_check:
         if not allowed:
-            return {'error': '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
+            return {'error': '已配置路径白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
         ok, err = _is_path_allowed(path, need_write=True, allowed_dirs=allowed)
         if not ok:
             return {'error': err}
@@ -532,7 +533,7 @@ def delete_file(path: str, skill_config: dict = None) -> dict:
     allowed, need_check = _resolve_allowed_dirs(skill_config)
     if need_check:
         if not allowed:
-            return {'error': '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
+            return {'error': '已配置路径白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
         ok, err = _is_path_allowed(path, need_write=True, allowed_dirs=allowed)
         if not ok:
             return {'error': err}
@@ -578,7 +579,7 @@ def delete_directory(path: str, skill_config: dict = None) -> dict:
     allowed, need_check = _resolve_allowed_dirs(skill_config)
     if need_check:
         if not allowed:
-            return {'error': '已配置目录白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
+            return {'error': '已配置路径白名单但未解析到有效条目，请检查 allowed_dirs 格式'}
         ok, err = _is_path_allowed(path, need_write=True, allowed_dirs=allowed)
         if not ok:
             return {'error': err}

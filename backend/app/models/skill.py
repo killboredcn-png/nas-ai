@@ -108,7 +108,7 @@ class Skill(db.Model):
                     'properties': {
                         'allowed_dirs': {
                             'type': 'string',
-                            'description': '允许操作的目录列表，一行一个，格式：路径 权限。权限 r=只读，rw=读写。例如：\n/Volumes/PortableSSD/download rw\n/Volumes/PortableSSD/tmp r',
+                            'description': '允许操作的目录或文件列表，一行一个，格式：路径 权限。权限 r=只读，rw=读写。目录会允许其下所有子路径；文件则仅允许该文件本身。例如：\n/Volumes/PortableSSD/download rw\n/Volumes/PortableSSD/config.json rw',
                             'format': 'textarea'
                         }
                     }
@@ -293,7 +293,7 @@ class Skill(db.Model):
             for name in ['docker_container_list', 'docker_container_start', 'docker_container_stop',
                          'docker_container_restart', 'docker_container_delete', 'docker_container_inspect', 'docker_container_logs',
                          'docker_container_create_from_compose', 'docker_container_update_from_compose',
-                         'docker_image_list', 'docker_image_pull', 'docker_image_delete', 'docker_image_update_from_compose']:
+                         'docker_image_list', 'docker_image_pull', 'docker_image_delete', 'docker_image_prune', 'docker_image_update_from_compose']:
                 Tool.query.filter_by(name=name).update({'skill_id': docker_skill.id})
         memory_skill = cls.query.filter_by(name='记忆').first()
         if memory_skill:

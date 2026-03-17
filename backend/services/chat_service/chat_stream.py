@@ -5,6 +5,7 @@ from typing import Any, Callable, Dict, Generator, List, Optional
 
 import requests
 
+from config import Config
 from utils.logger import logger
 from utils.http_client import post_with_retry
 
@@ -29,10 +30,12 @@ def chat_stream_advanced(
     enable_tools: bool = True,
     enable_memory: bool = True,
     max_history_messages: int = 20,
-    max_tool_iterations: int = 10,
+    max_tool_iterations: Optional[int] = None,
     get_abort_flag: Optional[Callable[[], bool]] = None
 ) -> Generator[Dict[str, Any], None, None]:
     """高级聊天函数（流式响应版本）"""
+    if max_tool_iterations is None:
+        max_tool_iterations = Config.MAX_TOOL_ITERATIONS
     try:
         from app.models.ai_model import AIModel
         from app.models.chat_session import ChatSession

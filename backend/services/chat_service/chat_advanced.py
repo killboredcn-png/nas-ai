@@ -2,6 +2,7 @@
 import json
 from typing import Any, Dict, List, Optional
 
+from config import Config
 from utils.logger import logger
 from utils.http_client import post_with_retry
 
@@ -21,11 +22,13 @@ def chat_advanced_with_history(
     enable_tools: bool = True,
     enable_memory: bool = True,
     max_history_messages: int = 20,
-    max_tool_iterations: int = 10,
+    max_tool_iterations: Optional[int] = None,
     session_id: Optional[int] = None,
     save_model_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     """带外部历史的聊天函数"""
+    if max_tool_iterations is None:
+        max_tool_iterations = Config.MAX_TOOL_ITERATIONS
     try:
         from app.models.ai_model import AIModel
         model = AIModel.query.get(model_id)
