@@ -16,7 +16,7 @@
 
 | 层级 | 技术 |
 |------|------|
-| 后端 | Python 3.8+、Flask、Flask-SQLAlchemy、Flask-SocketIO、SQLite/MySQL |
+| 后端 | Python 3.8+、Flask、Flask-SQLAlchemy、Flask-SocketIO、SQLite/PostgreSQL/MySQL |
 | 前端 | React 19、Vite 7、Ant Design 6、React Router 7、Socket.IO Client |
 | AI | OpenAI SDK（兼容 OpenAI API） |
 | 其他 | JWT 认证、飞书 lark-oapi、APScheduler、Pillow |
@@ -112,7 +112,7 @@ Windows 用户将 `./run.sh` 替换为 `run.bat`。
 | 端口 | 18123 |
 | 访问地址 | http://localhost:18123 |
 | 后端日志 | `server.log` |
-| 数据库 | SQLite（可配置为 MySQL） |
+| 数据库 | SQLite（默认）、PostgreSQL、MySQL（可选配置） |
 
 更多配置项见 `backend/.env.example`。
 
