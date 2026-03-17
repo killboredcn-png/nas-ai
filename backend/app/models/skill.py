@@ -263,7 +263,7 @@ class Skill(db.Model):
             {
                 'name': '证书',
                 'slug': 'certificate',
-                'description': '证书管理：通过阿里云数字证书服务申请免费 DV 证书（DNS 验证），并在本系统内新增/更新/查询证书文件（workspace/certificates）。',
+                'description': '阿里云 DV 证书申请与本地证书管理（新增/更新/查询）',
                 'sort_order': 9,
                 'config_schema': {
                     'type': 'object',
