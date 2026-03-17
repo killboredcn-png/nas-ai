@@ -610,12 +610,14 @@ function Chat() {
   // 兜底：移除空助手消息并解除输入框禁用（工具+续写分两条消息时，可能产生空消息且状态卡住）
   // 注意：loading-placeholder 是发送后等待首包时的占位，不能当作“空消息”清理，否则会导致 loading 提前消失
   const emptyMsgCleanupRef = useRef(null)
+  // 含 tool 类型 part 的消息有内容，不能视为空，否则会导致工具调用渲染被误删后消失
   useEffect(() => {
     const emptyAssistant = messages.find(msg =>
       msg.role === 'assistant' &&
       msg.id !== 'loading-placeholder' &&
       !msg.content?.trim() &&
-      (!msg.parts?.length || msg.parts.every(p => !p.c?.trim()))
+      (!msg.parts?.length || msg.parts.every(p => !p.c?.trim())) &&
+      !msg.parts?.some(p => p.k === 'tool')
     )
     if (!emptyAssistant) {
       if (emptyMsgCleanupRef.current) clearTimeout(emptyMsgCleanupRef.current)
@@ -631,7 +633,7 @@ function Chat() {
       setMessages(prev => {
         const target = prev.find(m => m.id === emptyId)
         if (!target) return prev
-        const stillEmpty = !target.content?.trim() && (!target.parts?.length || target.parts.every(p => !p.c?.trim()))
+        const stillEmpty = !target.content?.trim() && (!target.parts?.length || target.parts.every(p => !p.c?.trim())) && !target.parts?.some(p => p.k === 'tool')
         if (!stillEmpty) return prev
         removalRef.current = true
         return prev.filter(m => m.id !== emptyId)
