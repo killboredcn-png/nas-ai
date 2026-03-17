@@ -1,9 +1,9 @@
 """
 统一会话服务
 所有会话（前端、聊天工具、计划任务）遵循同一逻辑：
-- 消息匹配最新会话，除非满足新建条件
-- 新会话条件：1) 用户主动「新会话」或点击新建  2) 跨天且距离上条消息超过1小时
-- 否则：放入最新会话（企业微信、飞书、计划任务共用同一会话池）
+- 消息有 session_id 时直接使用该会话
+- 无 session_id 时：若用户点击新会话则新建；否则查 chat_messages 中 id 最大的消息，
+  若该消息跨天且距离现在超过1小时则新建，否则使用该消息的 session_id
 """
 from typing import Optional, Tuple
 
@@ -17,34 +17,6 @@ SESSION_SPLIT_HOURS = 1.0
 NEW_SESSION_KEYWORD = '新会话'
 
 
-def _should_start_new_session(
-    last_session: Optional[ChatSession],
-    user_message: Optional[str],
-    trigger_new_session: bool = False,
-) -> bool:
-    """
-    判断是否应开启新会话
-    1. 用户主动触发（新会话、点击新建）
-    2. 跨天且距离上条消息超过 1 小时
-    """
-    if trigger_new_session:
-        return True
-    if (user_message or '').strip() == NEW_SESSION_KEYWORD:
-        return True
-    if not last_session:
-        return True
-    last_msg = ChatMessage.query.filter_by(session_id=last_session.id).order_by(
-        ChatMessage.created_at.desc()
-    ).first()
-    if not last_msg or not last_msg.created_at:
-        return False
-    now = now_beijing()
-    if not is_same_day(last_msg.created_at, now):
-        if hours_between(last_msg.created_at, now) >= SESSION_SPLIT_HOURS:
-            return True
-    return False
-
-
 def get_or_create_unified_session(
     model_id: int,
     user_message: Optional[str] = None,
@@ -55,6 +27,10 @@ def get_or_create_unified_session(
     获取或创建统一会话（按 model_id）
     前端、聊天工具、计划任务均使用此逻辑
 
+    逻辑：
+    - trigger_new_session（前端点击新会话后发送）：直接新建
+    - 否则：查 chat_messages 中 id 最大的一条消息，若其时间跨天且距现在超过1小时则新建，否则使用其 session_id
+
     Args:
         model_id: 模型 ID
         user_message: 用户消息内容，用于判断「新会话」关键词
@@ -64,23 +40,74 @@ def get_or_create_unified_session(
     Returns:
         (session, error_msg)
     """
-    last_session = ChatSession.query.filter_by(model_id=model_id).order_by(
-        ChatSession.updated_at.desc()
+    # 1. 用户主动新会话（前端点击新会话后发送，或发送「新会话」关键词）
+    if trigger_new_session or ((user_message or '').strip() == NEW_SESSION_KEYWORD):
+        session = _create_session(model_id, initial_title, source='chat')
+        return session, None
+
+    # 2. 查 chat_messages 中 id 最大的一条消息（按 model_id 限定，避免跨模型混用）
+    last_msg = ChatMessage.query.filter_by(model_id=model_id).order_by(
+        ChatMessage.id.desc()
     ).first()
 
-    if not _should_start_new_session(last_session, user_message, trigger_new_session):
-        return last_session, None
+    if not last_msg or not last_msg.session_id:
+        session = _create_session(model_id, initial_title, source='chat')
+        return session, None
 
+    # 3. 检查该消息时间：跨天 且 距现在超过1小时 → 新建；否则使用其 session_id
+    now = now_beijing()
+    if not last_msg.created_at:
+        session = ChatSession.query.get(last_msg.session_id)
+        return session, None
+
+    if is_same_day(last_msg.created_at, now):
+        # 同一天，不新建
+        session = ChatSession.query.get(last_msg.session_id)
+        return session, None
+
+    if hours_between(last_msg.created_at, now) < SESSION_SPLIT_HOURS:
+        # 跨天但不足1小时，不新建
+        session = ChatSession.query.get(last_msg.session_id)
+        return session, None
+
+    # 跨天且超过1小时，新建
+    session = _create_session(model_id, initial_title, source='chat')
+    return session, None
+
+
+def _should_start_new_session(
+    last_session: Optional[ChatSession],
+    user_message: Optional[str],
+    trigger_new_session: bool = False,
+) -> bool:
+    """供 get_or_create_chat_tool_session 使用：按会话的最后一条消息判断是否新建"""
+    if trigger_new_session or ((user_message or '').strip() == NEW_SESSION_KEYWORD):
+        return True
+    if not last_session:
+        return True
+    last_msg = ChatMessage.query.filter_by(session_id=last_session.id).order_by(
+        ChatMessage.id.desc()
+    ).first()
+    if not last_msg or not last_msg.created_at:
+        return False
+    now = now_beijing()
+    if not is_same_day(last_msg.created_at, now) and hours_between(last_msg.created_at, now) >= SESSION_SPLIT_HOURS:
+        return True
+    return False
+
+
+def _create_session(model_id: int, initial_title: Optional[str], source: str = 'chat') -> ChatSession:
+    """创建新会话"""
     title = ((initial_title or '').strip() or '会话')[:10]
     session = ChatSession(
         model_id=model_id,
         title=title or '会话',
-        source='chat',
+        source=source,
     )
     db.session.add(session)
     db.session.commit()
     logger.info('[统一会话] 新建 session_id=%s model_id=%s', session.id, model_id)
-    return session, None
+    return session
 
 
 def get_or_create_chat_tool_session(
