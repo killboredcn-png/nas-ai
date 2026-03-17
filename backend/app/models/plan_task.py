@@ -70,6 +70,22 @@ class PlanTask(db.Model):
             return self.cron_expression.strip()
         return _old_to_cron(self.scheduled_time or '09:00', self.days_of_week or '0,1,2,3,4,5,6')
 
+    def get_next_run_at(self):
+        """获取下次执行时间（datetime），用于排序。解析失败或停用任务返回 None"""
+        if not self.is_active:
+            return None
+        try:
+            from croniter import croniter
+            from utils.datetime_utils import now_beijing
+            cron_expr = self.get_effective_cron()
+            if not cron_expr:
+                return None
+            now = now_beijing()
+            cron = croniter(cron_expr, now, ret_type=datetime)
+            return cron.get_next(datetime)
+        except Exception:
+            return None
+
     def get_schedule_display(self) -> str:
         """
         获取计划时间的可读展示

@@ -57,11 +57,24 @@ def parse_schedule():
         return jsonify({'success': False, 'error': str(e), 'schedule_display': ''}), 400
 
 
+def _sort_key_for_display(task):
+    """排序键：启用的按下次执行时间升序（最近的在前面），停用的排最后"""
+    from datetime import datetime
+    far_future = datetime(2099, 12, 31)  # 无法解析或停用时排最后
+    if not task.is_active:
+        return (1, far_future)  # 停用的排最后
+    next_run = task.get_next_run_at()
+    if next_run is None:
+        return (0, far_future)  # 启用但无法解析 cron 的排启用组末尾
+    return (0, next_run)
+
+
 @plan_tasks_bp.route('/plan-tasks', methods=['GET'])
 @login_required
 def get_plan_tasks():
-    """获取所有计划任务"""
-    tasks = PlanTask.query.order_by(PlanTask.created_at.desc()).all()
+    """获取所有计划任务，按下次执行时间排序（最近在前），停用的在最下面"""
+    tasks = PlanTask.query.all()
+    tasks = sorted(tasks, key=_sort_key_for_display)
     return jsonify({
         'success': True,
         'data': [t.to_dict() for t in tasks],
