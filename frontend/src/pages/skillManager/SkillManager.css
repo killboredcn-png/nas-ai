@@ -64,7 +64,7 @@
   border: 1px solid var(--border-color);
   border-left: none;
   border-radius: 0 8px 8px 0;
-  padding: 20px 16px;
+  padding: 20px 20px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -132,9 +132,12 @@
   line-height: 1.4;
   flex: 1;
   display: -webkit-box;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  width: 100%;
+  min-width: 0;
+  word-break: break-word;
 }
 
 .book-badges {
@@ -587,7 +590,7 @@
   }
 
   .book-cover {
-    padding: 14px 12px;
+    padding: 14px 16px;
   }
 
   .book-title {
