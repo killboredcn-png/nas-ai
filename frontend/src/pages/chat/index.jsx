@@ -38,6 +38,7 @@ function Chat() {
   const activeModelRef = useRef(null)  // 保存 activeModel 的最新值，避免闭包问题
   const sessionReceivedRef = useRef(false)  // 是否已从 Dashboard 收到会话，避免 fetchActiveModel 覆盖用户选择的模型
   const newSessionFromStateRef = useRef(false)  // 是否刚从路由 state 收到新会话，避免 chatNeedSession 用旧会话覆盖
+  const scrollInstantRef = useRef(false)  // 批量加载/切换会话时直接跳到底部，不使用 smooth 动画
 
   // 同步更新 activeModelRef
   useEffect(() => {
@@ -446,6 +447,7 @@ function Chat() {
       setActiveModel(active)
       const messagesData = await chatAPI.getMessages(active.id)
       const messages = messagesData.messages || []
+      if (messages.length > 0) scrollInstantRef.current = true
       setMessages(messages)
       if (messages.length > 0 && messages[0].session_id) {
         const sessionId = messages[0].session_id
@@ -464,7 +466,9 @@ function Chat() {
   }, [])
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const useInstant = scrollInstantRef.current
+    if (useInstant) scrollInstantRef.current = false
+    messagesEndRef.current?.scrollIntoView({ behavior: useInstant ? 'instant' : 'smooth' })
   }
 
   // 从路由 state 恢复新对话状态（Dashboard 点击新对话后 navigate 传入）
@@ -508,6 +512,7 @@ function Chat() {
       if (model && session) sessionReceivedRef.current = true
       setActiveModel(model)
       setActiveSession(session ? { ...session, source: session.source } : null)
+      if ((newMessages ?? []).length > 0) scrollInstantRef.current = true
       setMessages(newMessages ?? [])
       // 清空待处理的工具调用，避免会话切换后工具结果发送到错误的会话
       if (Object.keys(toolCallsRef.current).length > 0) {

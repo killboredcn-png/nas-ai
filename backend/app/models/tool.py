@@ -873,7 +873,8 @@ class Tool(db.Model):
                      'moviepilot_subscribe_popular', 'moviepilot_subscribe_refresh', 'moviepilot_subscribe_search',
                      'moviepilot_bangumi_calendar', 'moviepilot_tmdb_trending', 'moviepilot_media_search',
                      'moviepilot_site_statistic',
-                     'docker_config_mirror', 'docker_container_create', 'docker_container_update'):
+                     'docker_config_mirror', 'docker_container_create', 'docker_container_update',
+                     'certificate_list_synology', 'certificate_deploy_synology'):
             t = cls.query.filter_by(name=name).first()
             if t:
                 db.session.delete(t)

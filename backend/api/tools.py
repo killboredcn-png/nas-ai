@@ -38,7 +38,19 @@ def update_skill(skill_id):
 
     data = request.get_json() or {}
     if 'config' in data:
-        skill.config = data['config']
+        new_config = dict(data['config'] or {})
+        current = dict(skill.config or {})
+        # 证书技能：若传入值为脱敏占位（含 ***），则不覆盖，保留库中原文；移除已废弃的群晖配置
+        if skill.slug == 'certificate':
+            for key in list(new_config.keys()):
+                if key.startswith('synology_'):
+                    new_config.pop(key, None)
+            for key in Skill.SENSITIVE_CONFIG_KEYS:
+                if key in new_config:
+                    val = new_config[key]
+                    if isinstance(val, str) and '***' in val:
+                        new_config[key] = current.get(key)  # 保留原值，若无则置空
+        skill.config = new_config
     if 'name' in data:
         skill.name = data['name']
     if 'description' in data:
