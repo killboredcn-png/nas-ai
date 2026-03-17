@@ -323,9 +323,12 @@ def delete_chat_tool_session(session_id):
 @chat_tools_bp.route('/chat-tools/sessions', methods=['DELETE'])
 @login_required
 def clear_all_chat_tool_sessions():
-    """清空所有会话"""
+    """清空所有会话（含关联消息）"""
     from app.models.chat_session import ChatSession
+    from app.models.chat_message import ChatMessage
     try:
+        # 先删除关联消息，避免外键约束；再删除会话
+        ChatMessage.query.filter(ChatMessage.session_id.isnot(None)).delete(synchronize_session=False)
         ChatSession.query.delete(synchronize_session=False)
         db.session.commit()
         return jsonify({'success': True}), 200
