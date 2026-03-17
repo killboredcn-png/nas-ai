@@ -524,6 +524,7 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
             </div>
           </div>
           <div className="header-right">
+            <span className="header-version">v{typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.0.0'}</span>
             <Dropdown
               menu={{
                 items: [

@@ -294,6 +294,15 @@
   gap: 16px;
 }
 
+.header-version {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: var(--bg-tertiary, rgba(0, 0, 0, 0.06));
+}
+
 .header-right .user-info {
   display: flex;
   align-items: center;
