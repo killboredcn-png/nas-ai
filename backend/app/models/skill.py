@@ -50,6 +50,46 @@ class Skill(db.Model):
         foreign_keys='Tool.skill_id'
     )
 
+    # 证书技能需脱敏的 config 字段（API 返回时脱敏，不向前端暴露明文）
+    SENSITIVE_CONFIG_KEYS = {'contact_username', 'contact_phone', 'contact_email'}
+
+    @staticmethod
+    def _mask_sensitive_config_value(value: str, key: str) -> str:
+        """对敏感字段做部分脱敏"""
+        if not value or not isinstance(value, str):
+            return value or ''
+        v = value.strip()
+        if not v:
+            return ''
+        if key == 'contact_username':
+            if len(v) <= 1:
+                return '*'
+            return v[0] + '*' * min(len(v) - 1, 3)
+        if key == 'contact_phone':
+            if len(v) <= 7:
+                return '*' * min(len(v), 4)
+            return v[:3] + '****' + v[-4:]
+        if key == 'contact_email':
+            at = v.find('@')
+            if at <= 0:
+                return '***@***'
+            return v[0] + '***' + v[at:]
+        return '****'
+
+    def _config_for_api(self) -> dict:
+        """返回供 API 使用的 config，敏感字段已脱敏"""
+        cfg = dict(self.config or {})
+        if self.slug != 'certificate':
+            return cfg
+        # 移除已废弃的群晖配置（不再使用）
+        for k in list(cfg.keys()):
+            if k.startswith('synology_'):
+                cfg.pop(k, None)
+        for key in self.SENSITIVE_CONFIG_KEYS:
+            if key in cfg and cfg[key]:
+                cfg[key] = self._mask_sensitive_config_value(str(cfg[key]), key)
+        return cfg
+
     @property
     def is_configured(self) -> bool:
         """
@@ -83,7 +123,7 @@ class Skill(db.Model):
             'slug': self.slug,
             'description': self.description,
             'config_schema': self.config_schema,
-            'config': self.config,
+            'config': self._config_for_api(),
             'is_active': self.is_active,
             'is_configured': self.is_configured,
             'sort_order': self.sort_order,
@@ -226,15 +266,18 @@ class Skill(db.Model):
                         },
                         'contact_username': {
                             'type': 'string',
-                            'description': '证书申请联系人姓名'
+                            'description': '证书申请联系人姓名',
+                            'sensitive': True,
                         },
                         'contact_phone': {
                             'type': 'string',
-                            'description': '证书申请联系人手机号'
+                            'description': '证书申请联系人手机号',
+                            'sensitive': True,
                         },
                         'contact_email': {
                             'type': 'string',
-                            'description': '证书申请联系人邮箱'
+                            'description': '证书申请联系人邮箱',
+                            'sensitive': True,
                         },
                         'aliyun_region_id': {
                             'type': 'string',

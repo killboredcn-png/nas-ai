@@ -9,6 +9,18 @@ const SKILL_DOC_PATHS = {
   docker: '/docs/skills/docker.md',
 };
 
+const SKILL_ICONS = {
+  chat_tool: '/images/skills/chat_tool.svg',
+  file: '/images/skills/file.svg',
+  emby: '/images/skills/emby.svg',
+  tmdb: '/images/skills/tmdb.svg',
+  moviepilot: '/images/skills/moviepilot.svg',
+  plan_task: '/images/skills/plan_task.svg',
+  docker: '/images/skills/docker.svg',
+  memory: '/images/skills/memory.svg',
+  certificate: '/images/skills/certificate.svg',
+};
+
 const SkillManager = () => {
   const [skills, setSkills] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -281,7 +293,12 @@ const SkillManager = () => {
             >
               <div className="book-spine"></div>
               <div className="book-cover">
-                <h3 className="book-title">{skill.name}</h3>
+                <div className="book-title-row">
+                  {SKILL_ICONS[skill.slug] && (
+                    <img src={SKILL_ICONS[skill.slug]} alt="" className="book-skill-icon" />
+                  )}
+                  <h3 className="book-title">{skill.name}</h3>
+                </div>
                 <p className="book-desc">{skill.description}</p>
                 <div className="book-badges">
                   <span
