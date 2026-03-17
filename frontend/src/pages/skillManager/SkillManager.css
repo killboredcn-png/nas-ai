@@ -209,8 +209,13 @@
   background: var(--hover-bg) !important;
 }
 
-/* 技能配置面板 */
+/* 技能配置面板 - 可滚动，保存按钮固定底部 */
 .skill-config-panel {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  max-height: 45vh;
+  min-height: 120px;
   padding: 16px 20px;
   background: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
@@ -221,6 +226,16 @@
   font-weight: 600;
   color: var(--text-primary);
   margin: 0 0 12px 0;
+  flex-shrink: 0;
+}
+
+.skill-config-form-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0 -4px 0 0;
+  padding-right: 4px;
+  padding-bottom: 4px;
 }
 
 .skill-config-form {
@@ -228,6 +243,13 @@
   flex-direction: column;
   gap: 12px;
   width: 100%;
+}
+
+.skill-config-footer {
+  flex-shrink: 0;
+  padding-top: 12px;
+  margin-top: 8px;
+  border-top: 1px solid var(--border-color);
 }
 
 .skill-config-field label {
@@ -582,5 +604,9 @@
   .book-nav-btn {
     min-width: 80px;
     font-size: 13px;
+  }
+
+  .skill-config-panel {
+    max-height: 40vh;
   }
 }

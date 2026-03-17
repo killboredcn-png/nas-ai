@@ -53,6 +53,66 @@ class Tool(db.Model):
         """初始化系统工具"""
         system_tools = [
             {
+                'name': 'certificate_apply_free_cert_aliyun',
+                'description': '通过阿里云数字证书服务申请免费 DV 证书（DNS 验证）。需提前在阿里云购买免费证书资源包；证书导出到 workspace/certificates/<domain>/。',
+                'category': 'certificate',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'domain': {'type': 'string', 'description': '主域名，例如 example.com 或 *.example.com'},
+                        'extra_domains': {'type': 'array', 'items': {'type': 'string'}, 'description': '可选，额外域名列表'},
+                        'force': {'type': 'boolean', 'description': '是否强制重新签发（默认 false）', 'default': False},
+                    },
+                    'required': ['domain'],
+                },
+            },
+            {
+                'name': 'certificate_update',
+                'description': '更新已存在的证书内容（覆盖写入 workspace/certificates/<name>/）。',
+                'category': 'certificate',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'name': {'type': 'string', 'description': '证书名称/标识（目录名）'},
+                        'cert_pem': {'type': 'string', 'description': '证书 PEM（leaf cert）'},
+                        'key_pem': {'type': 'string', 'description': '私钥 PEM'},
+                        'fullchain_pem': {'type': 'string', 'description': '可选，fullchain PEM（leaf+chain）'},
+                    },
+                    'required': ['name', 'cert_pem', 'key_pem'],
+                },
+            },
+            {
+                'name': 'certificate_add',
+                'description': '新增证书到本系统（写入 workspace/certificates/<name>/）。不会自动部署到群晖或反代。',
+                'category': 'certificate',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'name': {'type': 'string', 'description': '证书名称/标识（目录名），例如 example.com'},
+                        'cert_pem': {'type': 'string', 'description': '证书 PEM（leaf cert）'},
+                        'key_pem': {'type': 'string', 'description': '私钥 PEM'},
+                        'fullchain_pem': {'type': 'string', 'description': '可选，fullchain PEM（leaf+chain）'},
+                    },
+                    'required': ['name', 'cert_pem', 'key_pem'],
+                },
+            },
+            {
+                'name': 'certificate_list',
+                'description': '查询证书列表或单个证书详情。不传 name 时列出所有证书；传 name 时返回该证书的详细信息（含有效期等）。',
+                'category': 'certificate',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'name': {'type': 'string', 'description': '可选，证书名称/标识。不传则列出所有证书'},
+                    },
+                    'required': [],
+                },
+            },
+            {
                 'name': 'chat_tool_list',
                 'description': '查询所有聊天工具列表，返回工具名称、平台、是否启用等信息',
                 'category': 'chat_tool',
