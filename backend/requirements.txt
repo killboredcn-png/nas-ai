@@ -43,3 +43,7 @@ croniter>=2.0.0
 # 系统资源监控
 psutil>=5.9.0
 
+# 阿里云证书（仅证书技能使用）
+alibabacloud_cas20200407>=1.0.0
+aliyun-python-sdk-alidns>=3.0.0
+

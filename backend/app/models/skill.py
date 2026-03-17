@@ -208,6 +208,46 @@ class Skill(db.Model):
                 'description': '长期记忆管理：新增、查询标题、查询、删除记忆片段。记忆会在对话中按关键字和相似度自动加载',
                 'sort_order': 8,
             },
+            {
+                'name': '证书',
+                'slug': 'certificate',
+                'description': '证书管理：通过阿里云数字证书服务申请免费 DV 证书（DNS 验证），并在本系统内新增/更新/查询证书文件（workspace/certificates）。',
+                'sort_order': 9,
+                'config_schema': {
+                    'type': 'object',
+                    'properties': {
+                        'aliyun_access_key_id': {
+                            'type': 'string',
+                            'description': '阿里云 AccessKey ID'
+                        },
+                        'aliyun_access_key_secret': {
+                            'type': 'string',
+                            'description': '阿里云 AccessKey Secret'
+                        },
+                        'contact_username': {
+                            'type': 'string',
+                            'description': '证书申请联系人姓名'
+                        },
+                        'contact_phone': {
+                            'type': 'string',
+                            'description': '证书申请联系人手机号'
+                        },
+                        'contact_email': {
+                            'type': 'string',
+                            'description': '证书申请联系人邮箱'
+                        },
+                        'aliyun_region_id': {
+                            'type': 'string',
+                            'description': '可选，阿里云区域 ID（默认 cn-hangzhou）'
+                        },
+                        'certs_dir': {
+                            'type': 'string',
+                            'description': '可选，证书导出目录（默认 workspace/certificates）'
+                        },
+                    },
+                    'required': ['aliyun_access_key_id', 'aliyun_access_key_secret', 'contact_username', 'contact_phone', 'contact_email']
+                }
+            },
         ]
 
         try:
@@ -299,4 +339,8 @@ class Skill(db.Model):
         if memory_skill:
             for name in ['memory_add', 'memory_update', 'memory_query', 'memory_list_titles', 'memory_delete']:
                 Tool.query.filter_by(name=name).update({'skill_id': memory_skill.id})
+        certificate_skill = cls.query.filter_by(name='证书').first()
+        if certificate_skill:
+            for name in ['certificate_apply_free_cert_aliyun', 'certificate_add', 'certificate_update', 'certificate_list']:
+                Tool.query.filter_by(name=name).update({'skill_id': certificate_skill.id})
         db.session.commit()
