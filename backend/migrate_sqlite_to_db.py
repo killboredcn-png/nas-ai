@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""
+数据迁移脚本：从 SQLite 迁移到当前配置的数据库（如 PostgreSQL）
+使用前请确保 .env 中已配置目标数据库 DATABASE_URL
+"""
+import sys
+import os
+
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+
+from dotenv import load_dotenv
+load_dotenv()
+
+
+def migrate():
+    """从 SQLite 迁移到当前配置的数据库"""
+    target_url = os.environ.get('DATABASE_URL', '').strip()
+    if not target_url:
+        print("[ERROR] 未配置 DATABASE_URL，无法确定目标数据库。请在 .env 中设置 DATABASE_URL（如 PostgreSQL 连接串）")
+        sys.exit(1)
+
+    # 目标为 SQLite 时无意义
+    if 'sqlite' in target_url.lower():
+        print("[ERROR] 目标数据库已是 SQLite，无需迁移。请配置 PostgreSQL 等数据库的 DATABASE_URL")
+        sys.exit(1)
+
+    # PostgreSQL 自动使用 psycopg2
+    if target_url.startswith('postgresql://') and '+' not in target_url.split('://')[0]:
+        target_url = target_url.replace('postgresql://', 'postgresql+psycopg2://', 1)
+
+    backend_dir = os.path.dirname(os.path.abspath(__file__))
+    sqlite_paths = [
+        os.path.join(backend_dir, 'nas_ai.db'),
+        os.path.join(backend_dir, 'instance', 'nas_ai.db'),
+    ]
+    sqlite_path = os.environ.get('MIGRATE_SQLITE_PATH', '')
+    if sqlite_path:
+        sqlite_paths = [sqlite_path]
+    source_path = None
+    for p in sqlite_paths:
+        if os.path.isfile(p):
+            source_path = p
+            break
+    if not source_path:
+        print(f"[ERROR] 未找到 SQLite 数据库文件，已尝试: {sqlite_paths}")
+        sys.exit(1)
+
+    source_url = f'sqlite:///{source_path}'
+    print(f"源数据库: {source_path}")
+    print(f"目标数据库: {target_url.split('@')[-1] if '@' in target_url else target_url}")
+
+    from sqlalchemy import create_engine, MetaData
+
+    source_engine = create_engine(source_url)
+    target_engine = create_engine(target_url)
+
+    # 导入模型以创建目标表结构（使用当前 DATABASE_URL 即目标库）
+    from app import create_app
+    from app.models.base import db
+    import app.models  # 确保所有模型已注册
+
+    app = create_app()
+    with app.app_context():
+        # 在目标库创建表
+        db.create_all()
+        target_metadata = db.metadata
+
+    # 按外键依赖顺序获取表（父表在前）
+    table_order = [t.name for t in target_metadata.sorted_tables]
+
+    source_metadata = MetaData()
+    source_metadata.reflect(bind=source_engine)
+
+    total_rows = 0
+    with source_engine.connect() as src_conn, target_engine.connect() as tgt_conn:
+        for table_name in table_order:
+            if table_name not in source_metadata.tables:
+                continue
+            src_table = source_metadata.tables[table_name]
+            tgt_table = target_metadata.tables.get(table_name)
+            if not tgt_table:
+                continue
+
+            rows = src_conn.execute(src_table.select()).fetchall()
+            if not rows:
+                continue
+
+            # 获取目标表列名
+            tgt_columns = [c.name for c in tgt_table.c]
+            count = 0
+            for row in rows:
+                row_dict = dict(row._mapping)
+                # 只保留目标表存在的列
+                vals = {k: row_dict[k] for k in tgt_columns if k in row_dict}
+                try:
+                    tgt_conn.execute(tgt_table.insert().values(**vals))
+                    count += 1
+                except Exception as e:
+                    print(f"  [WARN] 表 {table_name} 行插入失败: {e}")
+            tgt_conn.commit()
+            total_rows += count
+            print(f"  已迁移 {table_name}: {count} 行")
+
+    print(f"\n✅ 迁移完成，共 {total_rows} 行数据")
+
+
+if __name__ == '__main__':
+    migrate()

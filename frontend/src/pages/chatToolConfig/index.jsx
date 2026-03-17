@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from 'react'
-import { Button, Input, Select, Modal, message, Form, Switch, Popconfirm, Space, Checkbox, List } from 'antd'
+import { useState, useEffect, useRef, Fragment } from 'react'
+import { Alert, Button, Input, Select, Modal, message, Form, Switch, Popconfirm, Space, Checkbox, List } from 'antd'
 import { PlusOutlined, EditOutlined, DeleteOutlined, FileTextOutlined, PlayCircleOutlined, UserOutlined } from '@ant-design/icons'
 import { chatToolsAPI } from '../../api'
 import MarkdownRenderer from '../../components/MarkdownRenderer'
@@ -28,7 +28,7 @@ const PLATFORM_CONFIG_FIELDS = {
     { key: 'token', label: '消息校验 Token', placeholder: '接收消息时校验用，建议32位随机字符串（与企业微信后台一致）', required: false, secret: true },
     { key: 'encoding_aes_key', label: 'EncodingAESKey', placeholder: '43位字符，用于消息加解密（与企业微信后台一致）', required: false, secret: true },
     { key: 'callback_base_url', label: '服务器公网地址', placeholder: '如 https://your-domain.com:18123（企业微信可访问的地址）', required: false, secret: false },
-    { key: 'proxy_url', label: 'API 请求代理', placeholder: '如 http://云服务器IP:3128（通过代理发送消息，满足 IP 白名单）', required: false, secret: false },
+    { key: 'proxy_url', label: 'API 请求代理', placeholder: '如 http://云服务器IP:3128 或 http://用户:密码@云服务器IP:3128（NAS IP 不固定时用认证）', required: false, secret: false },
   ],
   feishu: [
     { key: 'app_id', label: 'App ID', placeholder: '在飞书开放平台「凭证与基础信息」中获取', required: true, secret: false },
@@ -600,26 +600,36 @@ function ChatToolConfig() {
               </div>
             )}
             {configFields.map(({ key, label, placeholder, required, secret }) => (
-              <Form.Item
-                key={key}
-                label={label}
-                name={key}
-                rules={
-                  required && !(editingTool && secret)
-                    ? [{ required: true, message: `请输入${label}` }]
-                    : []
-                }
-              >
-                {secret ? (
-                  <Input.Password
-                    placeholder={editingTool ? '留空则不修改，填写则替换' : placeholder}
-                    autoComplete="new-password"
-                    visibilityToggle
+              <Fragment key={key}>
+                <Form.Item
+                  label={label}
+                  name={key}
+                  rules={
+                    required && !(editingTool && secret)
+                      ? [{ required: true, message: `请输入${label}` }]
+                      : []
+                  }
+                >
+                  {secret ? (
+                    <Input.Password
+                      placeholder={editingTool ? '留空则不修改，填写则替换' : placeholder}
+                      autoComplete="new-password"
+                      visibilityToggle
+                    />
+                  ) : (
+                    <Input placeholder={placeholder} />
+                  )}
+                </Form.Item>
+                {currentPlatform === 'wecom' && key === 'proxy_url' && (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    message="代理安全提示"
+                    description="使用 Squid 等代理时，必须在代理服务器配置 IP 白名单和/或目标域名限制（仅允许 .weixin.qq.com），否则代理可被任意人滥用。详见接入文档。"
+                    style={{ marginBottom: 16 }}
                   />
-                ) : (
-                  <Input placeholder={placeholder} />
                 )}
-              </Form.Item>
+              </Fragment>
             ))}
             {currentPlatform === 'feishu' && (
               <div className="config-test-section">
