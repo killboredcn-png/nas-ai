@@ -13,6 +13,50 @@ except ImportError:
     BEIJING_TZ = None
     HAS_PYTZ = False
 
+# 网络时间 API，用于在服务器时间错误时仍能获取正确北京时间（传给 AI 用）
+_BEIJING_TIME_API_URLS = [
+    'https://worldtimeapi.org/api/timezone/Asia/Shanghai',
+    'https://timeapi.io/api/Time/current/zone?timeZone=Asia/Shanghai',
+]
+
+
+def _fetch_beijing_time_from_network() -> Optional[datetime]:
+    """从网络 API 获取北京时间，不依赖服务器系统时钟。失败返回 None"""
+    try:
+        import requests
+        for url in _BEIJING_TIME_API_URLS:
+            try:
+                r = requests.get(url, timeout=3)
+                if r.status_code != 200:
+                    continue
+                data = r.json()
+                # worldtimeapi: {"datetime":"2026-03-17T19:30:48.123456+08:00",...}
+                # timeapi.io: {"dateTime":"2026-03-17T19:32:17.9785116",...} 已是北京时间
+                dt_str = data.get('datetime') or data.get('dateTime')
+                if not dt_str:
+                    continue
+                s = str(dt_str).strip().split('+')[0].split('Z')[0].strip()
+                # 取前19位解析 YYYY-MM-DD HH:MM:SS 或 YYYY-MM-DDTHH:MM:SS
+                s = s.replace('T', ' ')[:19]
+                dt = datetime.strptime(s, '%Y-%m-%d %H:%M:%S')
+                return dt
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return None
+
+
+def now_beijing_for_display() -> datetime:
+    """
+    获取当前北京时间，优先从网络 API 获取，确保即使服务器时间错误也能得到正确时间。
+    用于传给 AI 的「当前时间」展示。网络失败时回退到本地时间。
+    """
+    dt = _fetch_beijing_time_from_network()
+    if dt is not None:
+        return dt
+    return now_beijing()
+
 
 def now_beijing() -> datetime:
     """获取当前北京时间（naive，无时区信息，用于数据库存储）"""

@@ -91,7 +91,8 @@ def load_short_term_memories() -> str:
     try:
         if not os.path.isdir(MEMORY_DAILY_DIR):
             return ""
-        now = datetime.now()
+        from utils.datetime_utils import now_beijing
+        now = now_beijing()
         today = now.strftime('%Y-%m-%d')
         yesterday = (now - timedelta(days=1)).strftime('%Y-%m-%d')
         parts = []
