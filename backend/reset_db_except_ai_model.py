@@ -30,12 +30,14 @@ def reset_db():
     app = create_app()
 
     with app.app_context():
-        # SQLite 需临时关闭外键检查
-        try:
-            db.session.execute(text("PRAGMA foreign_keys = OFF"))
-            db.session.commit()
-        except Exception:
-            pass
+        # SQLite 需临时关闭外键检查（PostgreSQL 无需 PRAGMA）
+        _is_sqlite = 'sqlite' in str(db.engine.url)
+        if _is_sqlite:
+            try:
+                db.session.execute(text("PRAGMA foreign_keys = OFF"))
+                db.session.commit()
+            except Exception:
+                pass
 
         for table in TABLES_TO_DROP:
             try:
@@ -46,12 +48,13 @@ def reset_db():
                 print(f"  跳过 {table}: {e}")
                 db.session.rollback()
 
-        # 恢复外键检查
-        try:
-            db.session.execute(text("PRAGMA foreign_keys = ON"))
-            db.session.commit()
-        except Exception:
-            pass
+        # 恢复外键检查（仅 SQLite）
+        if _is_sqlite:
+            try:
+                db.session.execute(text("PRAGMA foreign_keys = ON"))
+                db.session.commit()
+            except Exception:
+                pass
 
         # 重新创建被删除的表
         print("正在重新创建表...")
