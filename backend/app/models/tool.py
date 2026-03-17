@@ -2,8 +2,12 @@
 工具数据模型
 用于存储可用工具的信息
 """
-from datetime import datetime, timezone
 from app.models.base import db
+
+
+def _now_beijing():
+    from utils.datetime_utils import now_beijing
+    return now_beijing()
 
 
 class Tool(db.Model):
@@ -23,14 +27,14 @@ class Tool(db.Model):
     is_active = db.Column(db.Boolean, default=True, comment='是否启用')
     created_at = db.Column(
         db.DateTime,
-        default=lambda: datetime.now(timezone.utc),
-        comment='创建时间'
+        default=_now_beijing,
+        comment='创建时间（北京时间）'
     )
     updated_at = db.Column(
         db.DateTime,
-        default=lambda: datetime.now(timezone.utc),
-        onupdate=lambda: datetime.now(timezone.utc),
-        comment='更新时间'
+        default=_now_beijing,
+        onupdate=_now_beijing,
+        comment='更新时间（北京时间）'
     )
 
     def to_dict(self):

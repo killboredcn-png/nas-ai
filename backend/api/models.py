@@ -3,7 +3,7 @@ AI 模型管理 API 模块
 处理模型的增删改查和测试
 """
 from typing import Any, Dict, Tuple
-from datetime import datetime, timezone
+from utils.datetime_utils import now_beijing
 from flask import Blueprint, request, jsonify
 
 from app.models.ai_model import AIModel
@@ -107,7 +107,7 @@ def update_model(model_id: int):
             AIModel.query.filter(AIModel.id != model_id).update({'is_active': False})
         model.is_active = data['is_active']
     
-    model.updated_at = datetime.now(timezone.utc)
+    model.updated_at = now_beijing()
     db.session.commit()
     
     return jsonify({'model': model.to_dict(), 'message': '模型更新成功'}), 200
@@ -141,7 +141,7 @@ def activate_model(model_id: int):
     
     # 激活指定模型
     model.is_active = True
-    model.updated_at = datetime.now(timezone.utc)
+    model.updated_at = now_beijing()
     db.session.commit()
     
     return jsonify({'model': model.to_dict(), 'message': '模型已激活'}), 200
@@ -160,7 +160,7 @@ def switch_model(model_id: int):
     
     # 激活指定模型
     model.is_active = True
-    model.updated_at = datetime.now(timezone.utc)
+    model.updated_at = now_beijing()
     db.session.commit()
     
     # 获取该模型的聊天历史
