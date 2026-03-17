@@ -105,7 +105,7 @@ const SkillManager = () => {
       properties: {
         allowed_dirs: {
           type: 'string',
-          description: '允许操作的目录列表，一行一个，格式：路径 权限。权限 r=只读，rw=读写',
+          description: '允许操作的目录或文件列表，一行一个，格式：路径 权限。权限 r=只读，rw=读写。目录允许其下所有子路径；文件仅允许该文件本身',
           format: 'textarea',
         },
       },

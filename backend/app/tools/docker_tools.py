@@ -583,6 +583,30 @@ def docker_image_delete(skill_config=None, images=None, force=False, **kwargs):
     return True, {'message': f'已删除 {len(img_list)} 个镜像', 'deleted': img_list}
 
 
+def _image_prune_result(result, success):
+    if not success or result is None:
+        return result.get('error', '操作失败') if isinstance(result, dict) else str(result)
+    return result.get('message', '已清理悬空镜像')
+
+
+@ToolRegistry.register(
+    name='docker_image_prune',
+    description='清理悬空镜像（无标签、未被任何容器引用的镜像）',
+    result_to_string=_image_prune_result,
+    parameters={
+        'type': 'object',
+        'properties': {},
+        'required': []
+    }
+)
+def docker_image_prune(skill_config=None, **kwargs):
+    """清理悬空镜像"""
+    ok, out = _run_docker(['image', 'prune', '-f'], skill_config)
+    if not ok:
+        return ok, out
+    return True, {'message': '已清理悬空镜像', 'output': out}
+
+
 def _get_compose_cmd(skill_config):
     """获取 compose 命令（docker compose 或 docker-compose）"""
     env, err = _get_docker_env(skill_config)

@@ -676,6 +676,17 @@ class Tool(db.Model):
                 }
             },
             {
+                'name': 'docker_image_prune',
+                'description': '清理悬空镜像（无标签、未被任何容器引用的镜像）',
+                'category': 'docker',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {},
+                    'required': []
+                }
+            },
+            {
                 'name': 'docker_container_create_from_compose',
                 'description': '通过 docker-compose.yml 或 compose.yaml 文件创建并启动容器。创建容器仅支持 compose 方式',
                 'category': 'docker',

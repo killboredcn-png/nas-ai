@@ -66,3 +66,8 @@ class Config:
     # 服务配置
     HOST = os.environ.get('HOST', '0.0.0.0')
     PORT = int(os.environ.get('PORT', 18123))
+
+    # 聊天配置
+    # AI 回复最大工具调用轮次，防止无限循环。默认 10，范围 1-50
+    _max_iter = int(os.environ.get('MAX_TOOL_ITERATIONS', '10'))
+    MAX_TOOL_ITERATIONS = max(1, min(50, _max_iter))
