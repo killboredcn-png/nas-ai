@@ -380,6 +380,42 @@ reset_soul_rules() {
     echo -e "${GREEN}soul.md 和 rules.md 已重置为默认内容${NC}"
 }
 
+# 数据迁移：SQLite -> 当前配置的数据库（如 PostgreSQL）
+migrate_data() {
+    echo -e "${BLUE}=== 数据迁移（SQLite -> 当前配置数据库）===${NC}"
+    echo -e "${YELLOW}将把 SQLite 数据迁移到 .env 中 DATABASE_URL 指定的数据库（如 PostgreSQL）${NC}"
+    echo -e -n "${BLUE}请确认操作 (y/N): ${NC}"
+    read confirm
+    if [ "$confirm" != "y" ] && [ "$confirm" != "Y" ]; then
+        echo -e "${YELLOW}已取消${NC}"
+        return
+    fi
+
+    echo -e "${YELLOW}1. 停止服务...${NC}"
+    stop_server
+    sleep 2
+
+    echo -e "${YELLOW}2. 执行数据迁移...${NC}"
+    cd "$PROJECT_ROOT/backend"
+    if [ -d ".venv" ]; then
+        source .venv/bin/activate
+    else
+        source venv/bin/activate
+    fi
+    python migrate_sqlite_to_db.py
+    if [ $? -eq 0 ]; then
+        echo -e "${GREEN}3. 迁移完成，是否启动服务？(y/N): ${NC}"
+        read start_confirm
+        if [ "$start_confirm" = "y" ] || [ "$start_confirm" = "Y" ]; then
+            cd "$PROJECT_ROOT"
+            start_server
+        fi
+    else
+        echo -e "${RED}数据迁移失败${NC}"
+    fi
+    cd "$PROJECT_ROOT"
+}
+
 # 重置数据库（保留 ai_models、system_context）
 reset_db() {
     echo -e "${BLUE}=== 重置数据库 ===${NC}"
@@ -446,9 +482,9 @@ show_menu() {
     echo -e "${GREEN}2. ${YELLOW}停止服务${NC}"
     echo -e "${GREEN}3. ${YELLOW}重启服务${NC}"
     echo -e "${GREEN}4. ${YELLOW}查看状态${NC}"
-    echo -e "${GREEN}5. ${YELLOW}查看日志${NC}"
-    echo -e "${GREEN}6. ${YELLOW}构建前端${NC}"
-    echo -e "${GREEN}7. ${YELLOW}系统更新${NC}"
+    echo -e "${GREEN}5. ${YELLOW}构建前端${NC}"
+    echo -e "${GREEN}6. ${YELLOW}系统更新${NC}"
+    echo -e "${GREEN}7. ${YELLOW}数据迁移（SQLite -> 当前配置数据库如 PG）${NC}"
     echo -e "${GREEN}8. ${YELLOW}重置数据库（保留 ai_model、system_context）${NC}"
     echo -e "${GREEN}9. ${YELLOW}重置 soul 和 rules${NC}"
     echo -e "${GREEN}10. ${YELLOW}退出${NC}"
@@ -473,16 +509,16 @@ case "$1" in
         status_server
         exit 0
         ;;
-    logs)
-        view_logs
-        exit 0
-        ;;
     build)
         build_frontend
         exit 0
         ;;
     update)
         update_system
+        exit 0
+        ;;
+    migrate-db)
+        migrate_data
         exit 0
         ;;
     reset-db)
@@ -515,13 +551,13 @@ case "$1" in
                         status_server
                         ;;
                     5)
-                        view_logs
-                        ;;
-                    6)
                         build_frontend
                         ;;
-                    7)
+                    6)
                         update_system
+                        ;;
+                    7)
+                        migrate_data
                         ;;
                     8)
                         reset_db

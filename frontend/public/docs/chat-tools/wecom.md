@@ -12,7 +12,7 @@
 | 消息校验 Token | 与企业微信后台一致，用于回调验证 | 自定义 32 位随机字符串 |
 | EncodingAESKey | 与企业微信后台一致，用于消息加解密 | 企业微信后台随机生成 |
 | 服务器公网地址 | 企业微信可访问的回调根地址 | 如 `https://云服务器域名:18123` |
-| API 请求代理 | 发送消息时经此代理，满足 IP 白名单 | 如 `http://云服务器IP:3128`（NAS 部署时必填） |
+| API 请求代理 | 发送消息时经此代理，满足 IP 白名单 | 如 `http://云服务器IP:3128` 或 `http://用户:密码@云服务器IP:3128`（NAS 部署时必填） |
 
 ## 接入步骤
 
@@ -74,7 +74,21 @@ NAS 部署在内网时，企业微信无法直接访问，且调用 API 的出�
 
 企业微信要求调用 API 的出口 IP 在白名单内。NAS 出口 IP 通常与云服务器不同，需通过代理使请求从云服务器发出。
 
-**Squid 部署步骤（CentOS/RHEL）：**
+##### ⚠️ 安全警告：Squid 代理必须加保护
+
+**未加保护的 Squid 代理可被任何人滥用**，用于：
+- 匿名访问任意网站（消耗你的带宽和流量）
+- 发起恶意请求、爬虫、攻击等
+- 导致云服务器 IP 被封禁或产生异常费用
+
+**务必按下方配置添加访问限制**，禁止使用 `acl xxx src 0.0.0.0/0` 开放全网。
+
+| 场景 | 推荐方案 |
+|------|----------|
+| NAS 出口 IP 固定（如专线、固定公网 IP） | IP 白名单 + 目标域名限制 |
+| NAS 出口 IP 不固定（家庭宽带、PPPoE 等） | **Basic 认证** + 目标域名限制 |
+
+##### Squid 部署步骤（CentOS/RHEL）
 
 ```bash
 # 安装
@@ -86,31 +100,96 @@ sudo vi /etc/squid/squid.conf
 
 在文件**开头**添加（不要加 `#` 注释符）：
 
+**推荐配置（IP 白名单 + 目标域名限制）：**
+
 ```
 http_port 3128
-acl nas_allowed src 0.0.0.0/0
-http_access allow nas_allowed
+
+# 1. 仅允许 NAS 使用代理（必做）
+acl nas_allowed src NAS公网IP/32
+# 若 NAS 出口 IP 不固定，可写多个或使用 CIDR，如：
+# acl nas_allowed src 123.45.67.89/32
+# acl nas_allowed src 10.0.0.0/8
+
+# 2. 仅允许访问企业微信 API（强烈建议，防止代理被滥用）
+# 企业微信 API 主域名为 qyapi.weixin.qq.com
+acl wecom_dst dstdomain .weixin.qq.com .wechat.com
+http_access allow nas_allowed wecom_dst
+http_access deny nas_allowed
+
+# 3. 拒绝其他所有请求
 http_access deny all
 ```
 
-> 若需限制访问来源，将 `0.0.0.0/0` 改为 NAS 的公网 IP，如：`acl nas_allowed src 123.45.67.89`
+> 将 `NAS公网IP` 替换为 NAS 实际出口 IP（可在 NAS 上执行 `curl ifconfig.me` 查看）。若 NAS 通过 FRP 等出网，出口 IP 可能为云服务器内网 IP，需根据实际网络填写。
+
+##### NAS 出口 IP 不固定时：使用 Basic 认证
+
+家庭宽带、PPPoE 等场景下 NAS 出口 IP 经常变动，无法用 IP 白名单。可改用 **Squid Basic 认证**：
+
+```bash
+# 1. 安装 htpasswd 工具（CentOS/RHEL 需单独安装）
+sudo yum install httpd-tools -y
+# Ubuntu/Debian 使用：sudo apt install apache2-utils -y
+
+# 2. 创建密码文件（用户名自定，如 nas_wecom）
+sudo htpasswd -c /etc/squid/passwd nas_wecom
+# 按提示输入密码；-c 表示新建文件，追加用户时不要加 -c
+
+# 3. 设置权限
+sudo chmod 644 /etc/squid/passwd
+```
+
+在 `/etc/squid/squid.conf` 开头添加：
+
+```
+http_port 3128
+
+# Basic 认证
+auth_param basic program /usr/lib64/squid/basic_ncsa_auth /etc/squid/passwd
+auth_param basic realm "Proxy Auth"
+acl authenticated proxy_auth REQUIRED
+
+# 仅允许访问企业微信 API（必做，防止代理被滥用）
+acl wecom_dst dstdomain .weixin.qq.com .wechat.com
+http_access allow authenticated wecom_dst
+http_access deny authenticated
+http_access deny all
+```
+
+> Ubuntu/Debian 的 basic_ncsa_auth 路径可能为 `/usr/lib/squid/basic_ncsa_auth`，可用 `find /usr -name basic_ncsa_auth` 查找。
+
+本系统配置代理时填写：`http://nas_wecom:你的密码@云服务器IP:3128`（密码中的特殊字符需 URL 编码，如 `@` 改为 `%40`）。
+
+**最小安全配置（仅 IP 白名单）：**
+
+若 NAS 出口 IP 固定，可只用 IP 白名单；若无法确定 NAS 出口 IP 或需临时放宽，至少要做 IP 限制，**严禁**使用 `0.0.0.0/0`：
+
+```
+http_port 3128
+acl nas_allowed src NAS公网IP/32
+http_access allow nas_allowed
+http_access deny all
+```
 
 ```bash
 # 启动并开机自启
 sudo systemctl start squid
 sudo systemctl enable squid
 
-# 防火墙放行
+# 防火墙放行（建议安全组仅放行 NAS IP 访问 3128）
 sudo firewall-cmd --permanent --add-port=3128/tcp
 sudo firewall-cmd --reload
 ```
 
-**Ubuntu/Debian** 使用 `apt install squid`，配置相同。阿里云/腾讯云等需在**安全组**中放行 3128 端口。
+**Ubuntu/Debian** 使用 `apt install squid`，配置相同。阿里云/腾讯云等需在**安全组**中放行 3128 端口，并**建议将 3128 仅对 NAS 出口 IP 开放**，避免全网可访问。
 
 #### 4.4 本系统配置
 
 1. **服务器公网地址**：填写云服务器可访问的地址，如 `https://your-domain.com:18123` 或 `https://your-domain.com`
-2. **API 请求代理**：填写 `http://云服务器公网IP:3128`
+2. **API 请求代理**：
+   - IP 白名单方式：`http://云服务器公网IP:3128`
+   - Basic 认证方式（NAS IP 不固定时）：`http://用户名:密码@云服务器公网IP:3128`（密码含 `@`、`#` 等需 URL 编码）
 
 #### 4.5 企业微信后台
 
@@ -122,6 +201,7 @@ sudo firewall-cmd --reload
 
 ```
 WECOM_HTTP_PROXY=http://云服务器IP:3128
+# 或带认证：WECOM_HTTP_PROXY=http://用户:密码@云服务器IP:3128
 ```
 
 ## 注意事项
@@ -129,3 +209,4 @@ WECOM_HTTP_PROXY=http://云服务器IP:3128
 - 企业微信要求回调 URL 使用 **HTTPS**（生产环境）
 - Token 和 EncodingAESKey 为**必填**，且与企业微信后台配置必须完全一致，否则会出现「openapi回调地址请求不通过」
 - 若验证失败，请检查：① 回调 URL 是否公网可访问 ② Token/EncodingAESKey 是否与本系统配置一致 ③ 工具是否已启用
+- **Squid 代理安全**：部署代理时必须配置 IP 白名单和/或目标域名限制，否则代理可被任意人滥用，导致带宽消耗、IP 封禁等风险
