@@ -271,7 +271,8 @@ def _handle_chat_message(data: Dict[str, Any]):
             ACTIVE_CONNECTIONS[sid]['ai_tool_calls'] = ai_tool_calls
             ACTIVE_CONNECTIONS[sid]['chat_context'] = {
                 'model_id': model_id,
-                'session_id': session_id
+                'session_id': session_id,
+                'chat_mode': chat_mode
             }
             ACTIVE_CONNECTIONS[sid]['tool_results'] = tool_results_from_backend
 
@@ -399,6 +400,7 @@ def _handle_tool_result(data: Dict[str, Any]):
                 get_system_context,
                 build_tools_schema
             )
+            from services.chat_service.context import get_current_time_str
             
             history_messages = get_conversation_history(
                 session_id=session_id,
@@ -457,6 +459,21 @@ def _handle_tool_result(data: Dict[str, Any]):
                 'role': 'system',
                 'content': get_system_context()
             })
+            messages.append({
+                'role': 'system',
+                'content': f"当前时间（北京时间）：{get_current_time_str()}"
+            })
+            chat_mode = chat_context.get('chat_mode', 'chat')
+            if chat_mode == 'task':
+                messages.append({
+                    'role': 'system',
+                    'content': "## 当前模式：任务模式\n\n你正在帮助用户执行具体任务。"
+                })
+            else:
+                messages.append({
+                    'role': 'system',
+                    'content': "## 当前模式：聊天模式\n\n你正在与用户进行日常对话。"
+                })
 
             messages.extend(history_messages)
 
