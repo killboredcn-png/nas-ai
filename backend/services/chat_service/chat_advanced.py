@@ -53,7 +53,7 @@ def chat_advanced_with_history(
                 if parts:
                     system_messages.append({'role': 'system', 'content': "\n\n".join(parts)})
         system_messages.append({'role': 'system', 'content': get_system_context()})
-        system_messages.append({'role': 'system', 'content': f"当前时间（北京时间）：{get_current_time_str()}"})
+        system_messages.append({'role': 'system', 'content': f"【当前时间】{get_current_time_str()} 北京时间。当用户询问时间时，必须直接使用此时间回答，切勿使用训练数据或其他推测。"})
         if chat_mode == 'task':
             system_messages.append({'role': 'system', 'content': "## 当前模式：任务模式\n\n你正在帮助用户执行具体任务。"})
         else:

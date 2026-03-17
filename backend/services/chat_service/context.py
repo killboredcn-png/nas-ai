@@ -3,9 +3,9 @@ from utils.logger import logger
 
 
 def get_current_time_str() -> str:
-    """获取当前北京时间字符串，优先从网络 API 获取，确保即使服务器时间错误也能传正确时间给 AI"""
-    from utils.datetime_utils import now_beijing_for_display
-    return now_beijing_for_display().strftime('%Y-%m-%d %H:%M:%S')
+    """获取当前北京时间（CST）字符串"""
+    from utils.datetime_utils import now_beijing
+    return now_beijing().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def get_system_context() -> str:

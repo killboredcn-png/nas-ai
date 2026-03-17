@@ -16,7 +16,7 @@ def chat_simple(model_id: int, message: str) -> dict:
             return {'success': False, 'error': '模型不存在'}
 
         messages = [
-            {'role': 'system', 'content': f"You are a helpful assistant. 当前时间（北京时间）：{get_current_time_str()}"},
+            {'role': 'system', 'content': f"You are a helpful assistant. 【当前时间】{get_current_time_str()} 北京时间。当用户询问时间时，必须直接使用此时间回答，切勿使用训练数据或其他推测。"},
             {'role': 'user', 'content': message}
         ]
 
