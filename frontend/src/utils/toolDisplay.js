@@ -8,6 +8,7 @@ const TOOL_DISPLAY_NAMES = {
   skill_file: '文件操作技能',
   chat_tool_list: '聊天工具列表',
   send_chat_tool_message: '发送消息',
+  get_current_time: '获取当前时间',
   plan_task_list: '计划任务列表',
   plan_task_add: '新增计划任务',
   plan_task_update: '更新计划任务',
@@ -62,6 +63,7 @@ const TOOL_DESCRIPTIONS = {
   skill_file: '文件操作技能，可查询或执行列举目录、读取/写入文件等操作',
   chat_tool_list: '查询所有聊天工具列表，返回工具名称、平台、是否启用等信息',
   send_chat_tool_message: '向用户发送消息',
+  get_current_time: '获取当前北京时间，优先从网络 API 获取确保准确',
   plan_task_list: '查询所有计划任务（含任务类型、cron、消息内容、是否启用）',
   plan_task_add: '新增计划任务。task_type: message=向AI发送，notify_user=向用户发送。cron_expression 为 5 段 cron',
   plan_task_update: '更新计划任务，可修改 title、task_type、message_content、cron_expression、run_once、is_active',
@@ -163,6 +165,7 @@ export function formatToolResultForDisplay(toolName, result, success) {
   if (result.error) return String(result.error)
   if (result.content) return String(result.content).slice(0, 150)
   if (result.path) return String(result.path)
+  if (result.current_time) return `当前时间：${result.current_time}`
 
   // 查询容器配置：只展示简略信息
   if (toolName === 'docker_container_inspect' && result?.container) {

@@ -201,6 +201,12 @@ class Skill(db.Model):
                 }
             },
             {
+                'name': '时间',
+                'slug': 'time',
+                'description': '获取当前北京时间。直接调用即可获取准确时间',
+                'sort_order': 0,
+            },
+            {
                 'name': '聊天工具',
                 'slug': 'chat_tool',
                 'description': '使用聊天工具跟用户交互',
@@ -373,6 +379,10 @@ class Skill(db.Model):
         if chat_tool_skill:
             for name in ['chat_tool_list', 'send_chat_tool_message']:
                 Tool.query.filter_by(name=name).update({'skill_id': chat_tool_skill.id})
+        time_skill = cls.query.filter_by(name='时间').first()
+        if time_skill:
+            for name in ['get_current_time']:
+                Tool.query.filter_by(name=name).update({'skill_id': time_skill.id})
         plan_task_skill = cls.query.filter_by(name='计划任务').first()
         if plan_task_skill:
             for name in ['plan_task_list', 'plan_task_add', 'plan_task_update', 'plan_task_delete']:
