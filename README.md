@@ -1,126 +1,150 @@
 # NAS AI
 
-面向 NAS 场景的本地 AI 助手，提供 Web 聊天、多平台接入、知识库、技能工具和计划任务，前后端一体部署。
+在 NAS 上跑的 AI 助手，帮你管媒体库、查电影、控 Docker，还能在飞书、企业微信、钉钉里用。
 
-## 功能特性
+---
 
-- **AI 聊天**：流式对话，支持记忆、工具调用、上下文管理
-- **模型管理**：配置和管理多种 AI 模型（兼容 OpenAI API）
-- **知识库**：知识库管理与检索
-- **技能与工具**：可扩展技能和工具（Emby、MoviePilot、Docker、TMDB 等）
-- **多平台接入**：飞书、企业微信、钉钉等聊天工具接入
-- **计划任务**：基于 Cron 表达式的定时任务调度
-- **长期记忆**：soul、rules、MEMORY 等记忆系统
+## 能做什么？
 
-## 技术栈
+### 和 AI 聊天
 
-| 层级 | 技术 |
-|------|------|
-| 后端 | Python 3.8+、Flask、Flask-SQLAlchemy、Flask-SocketIO、SQLite/PostgreSQL/MySQL |
-| 前端 | React 19、Vite 7、Ant Design 6、React Router 7、Socket.IO Client |
-| AI | OpenAI SDK（兼容 OpenAI API） |
-| 其他 | JWT 认证、飞书 lark-oapi、APScheduler、Pillow |
+- 在网页里和 AI 对话，支持记忆和上下文
+- 配置你喜欢的 AI 模型（兼容 OpenAI API 的都可以用）
+- 建知识库，让 AI 基于你的文档回答问题
 
-## 环境要求
+### 管理媒体库
 
-- Python 3.8+
-- Node.js 16+
-- Git
+- **Emby**：搜媒体、看库、查最近添加、查详情
+- **MoviePilot**：管理订阅、搜资源、添加下载、看 Bangumi 日历
+- **TMDB**：搜电影/剧集、看推荐、热门、详情
 
-## 快速开始
+### 管理 Docker
 
-### 1. 克隆项目
+- 查容器、启停重启、看日志
+- 用 compose 文件创建或更新容器
+
+### 文件操作
+
+- 列举目录、读文件、写文件、移动、创建、删除
+- 可限制可操作目录，保证安全
+
+### 在飞书 / 企业微信 / 钉钉里用
+
+- 接入飞书、企业微信、钉钉
+- 在群里 @ 机器人，或私聊，就能和 AI 对话
+- 飞书支持长连接，内网部署也能用，无需公网
+
+### 计划任务
+
+- 定时向 AI 发消息，或向用户发提醒
+- 支持 Cron 表达式，灵活设置时间
+
+### 长期记忆
+
+- AI 会记住重要信息，下次对话还能用
+- 支持 soul、rules、MEMORY 等记忆方式
+
+---
+
+## 如何安装？
+
+### 需要准备
+
+- 一台能跑 Python 的电脑或 NAS（如群晖、威联通）
+- 已安装：Python 3.8+、Node.js 16+、Git
+
+### 安装步骤
+
+**1. 下载项目**
 
 ```bash
-git clone <repository-url>
-cd nas_ai
+git clone <项目地址>
+cd nas-ai
 ```
 
-### 2. 配置环境变量
+**2. 配置密码**
 
-```bash
-cp backend/.env.example backend/.env
-```
+- 复制 `backend/.env.example` 为 `backend/.env`
+- 用记事本打开 `backend/.env`
+- 修改 `ADMIN_PASSWORD` 为你想要的登录密码
+- 修改 `SECRET_KEY` 为一串随机字符（生产环境建议用 `openssl rand -hex 32` 生成）
 
-编辑 `backend/.env`，至少设置：
+**3. 启动**
 
-- `SECRET_KEY`：生产环境请使用强随机密钥（如 `openssl rand -hex 32`）
-- `ADMIN_PASSWORD`：管理员密码
+- **Windows**：双击 `run.bat`，或命令行运行 `run.bat start`
+- **Linux / macOS**：命令行运行 `./run.sh start`
 
-### 3. 启动服务
+首次运行会自动安装依赖，可能需要几分钟。
 
-**Linux / macOS：**
+**4. 打开网页**
 
-```bash
-./run.sh start
-```
+浏览器访问：**http://localhost:18123**
 
-**Windows：**
+默认账号：`admin`，密码为你设置的 `ADMIN_PASSWORD`。
 
-```batch
-run.bat start
-```
+---
 
-首次运行会自动创建 Python 虚拟环境、安装依赖并构建前端。
+## 如何使用？
 
-### 4. 访问应用
+### 第一步：配置 AI 模型
 
-浏览器打开：**http://localhost:18123**
+登录后进入 **模型配置**，添加你的 AI 模型：
 
-## 项目结构
+- 支持 OpenAI、DeepSeek、通义千问等兼容 OpenAI API 的服务
+- 填入 API 地址和密钥即可
 
-```
-nas_ai/
-├── backend/                 # Python 后端
-│   ├── api/                 # REST API 路由
-│   ├── app/                 # 应用核心（models、tools）
-│   ├── services/            # 业务服务（聊天、记忆、飞书、计划任务等）
-│   ├── config.py
-│   ├── run.py               # 入口
-│   ├── requirements.txt
-│   └── defaults/            # 默认 soul.md、rules.md、MEMORY.md
-├── frontend/                # React 前端
-│   ├── src/
-│   │   ├── pages/           # 页面（聊天、模型、知识库、任务、技能、聊天工具）
-│   │   ├── components/
-│   │   └── api/
-│   └── package.json
-├── workspace/               # 工作区配置
-├── run.sh                   # Linux/macOS 管理脚本
-├── run.bat                  # Windows 管理脚本
-└── RUN.md                   # 详细运行说明
-```
+### 第二步：配置技能（按需）
 
-## 常用命令
+进入 **技能管理**，启用需要的技能并填写配置：
 
-| 命令 | 说明 |
-|------|------|
-| `./run.sh start` | 启动服务 |
-| `./run.sh stop` | 停止服务 |
-| `./run.sh restart` | 重启服务 |
-| `./run.sh status` | 查看运行状态 |
-| `./run.sh logs` | 查看日志 |
-| `./run.sh build` | 构建前端 |
-| `./run.sh update` | 拉取代码并更新服务 |
+- **文件操作**：设置允许操作的目录
+- **Emby**：填服务器地址和 API 密钥
+- **MoviePilot**：填服务器地址和 API Token
+- **TMDB**：填 API 密钥
+- **Docker**：填 Docker socket 路径
 
-Windows 用户将 `./run.sh` 替换为 `run.bat`。
+每个技能都有说明，按提示填写即可。
 
-## 配置说明
+### 第三步：开始聊天
 
-| 项目 | 默认值 |
-|------|--------|
-| 端口 | 18123 |
-| 访问地址 | http://localhost:18123 |
-| 后端日志 | `server.log` |
-| 数据库 | SQLite（默认）、PostgreSQL、MySQL（可选配置） |
+进入 **聊天** 页面，直接和 AI 对话。可以说：
 
-更多配置项见 `backend/.env.example`。
+- 「帮我搜一下最近的热门电影」
+- 「Emby 里最近加了什么」
+- 「列出所有 Docker 容器」
+- 「在 /tmp 下创建一个 test.txt 文件」
 
-## 更多文档
+AI 会根据你启用的技能自动调用相应工具。
 
-- [RUN.md](RUN.md) - 启动、停止、构建、更新及故障排除
-- `frontend/public/docs/` - 聊天工具接入文档（飞书、企业微信、钉钉、技能）
+### 接入飞书 / 企微 / 钉钉（可选）
 
-## License
+进入 **聊天工具配置**，按文档添加飞书、企业微信或钉钉：
 
-请参阅项目许可证文件。
+- 飞书：创建应用、开通机器人、配置事件订阅，详见 `frontend/public/docs/chat-tools/feishu.md`
+- 企业微信、钉钉：类似流程，见对应文档
+
+配置完成后，在对应 App 里 @ 机器人即可和 AI 对话。
+
+---
+
+## 常用操作
+
+| 操作     | Windows      | Linux / macOS |
+|----------|--------------|---------------|
+| 启动     | `run.bat start`   | `./run.sh start`   |
+| 停止     | `run.bat stop`    | `./run.sh stop`    |
+| 重启     | `run.bat restart` | `./run.sh restart` |
+| 查看状态 | `run.bat status`  | `./run.sh status`  |
+| 查看日志 | `run.bat logs`    | `./run.sh logs`    |
+| 更新系统 | `run.bat update`  | `./run.sh update`  |
+
+---
+
+## 更多帮助
+
+- [RUN.md](RUN.md) - 启动、停止、更新及常见问题
+- `frontend/public/docs/` - 飞书、企微、钉钉接入说明，各技能使用指南
+
+---
+
+
