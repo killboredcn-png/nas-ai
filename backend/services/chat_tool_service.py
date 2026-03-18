@@ -103,8 +103,8 @@ def process_message_and_reply(
                 content=message_content,
                 platform_message_id=platform_message_id,
                 platform_user_name=platform_user_name,
-                chat_tool_name=tool.name if tool else None,
             )
+            user_msg.chat_tool_name = tool.name if tool else None
             db.session.add(user_msg)
             # 更新会话的 chat_tool_id，使 session.to_dict() 能返回 chat_tool_name
             session.chat_tool_id = tool_id
