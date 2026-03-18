@@ -870,6 +870,71 @@ class Tool(db.Model):
                     'required': ['memory_id']
                 }
             },
+            {
+                'name': 'postgres_create_db_user',
+                'description': '创建 Postgres 数据库和用户，并授予该用户对该数据库的完整权限。使用技能配置中的 database_url 连接，权限不足时报错',
+                'category': 'postgres',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'db_name': {'type': 'string', 'description': '要创建的数据库名'},
+                        'db_user': {'type': 'string', 'description': '要创建的用户名'},
+                        'db_password': {'type': 'string', 'description': '新用户密码'},
+                    },
+                    'required': ['db_name', 'db_user', 'db_password']
+                }
+            },
+            {
+                'name': 'postgres_list_databases',
+                'description': '查询 Postgres 中所有数据库',
+                'category': 'postgres',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {},
+                    'required': []
+                }
+            },
+            {
+                'name': 'postgres_list_tables',
+                'description': '查询指定数据库中的所有表',
+                'category': 'postgres',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'database': {'type': 'string', 'description': '数据库名'},
+                    },
+                    'required': ['database']
+                }
+            },
+            {
+                'name': 'postgres_query_sql',
+                'description': '执行 SQL 查询，仅允许 SELECT 语句',
+                'category': 'postgres',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'sql': {'type': 'string', 'description': '要执行的 SELECT 语句'},
+                    },
+                    'required': ['sql']
+                }
+            },
+            {
+                'name': 'postgres_describe_table',
+                'description': '查询表结构，返回列名、类型、可空、默认值等',
+                'category': 'postgres',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'table': {'type': 'string', 'description': '表名'},
+                    },
+                    'required': ['table']
+                }
+            },
         ]
 
         # 检查表是否存在
