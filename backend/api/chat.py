@@ -19,14 +19,28 @@ chat_bp = Blueprint('chat', __name__)
 
 
 
+DEFAULT_SESSIONS_LIMIT = 20
+MAX_SESSIONS_LIMIT = 100
+
+
 @chat_bp.route('/chat/sessions', methods=['GET'])
 @login_required
 def get_chat_sessions():
-    """获取所有会话列表（统一会话：前端、聊天工具、计划任务）"""
-    sessions = ChatSession.query.order_by(ChatSession.updated_at.desc()).all()
-    
+    """获取会话列表（分页，统一会话：前端、聊天工具、计划任务）"""
+    limit = request.args.get('limit', DEFAULT_SESSIONS_LIMIT, type=int)
+    offset = request.args.get('offset', 0, type=int)
+    limit = min(max(1, limit), MAX_SESSIONS_LIMIT)
+    offset = max(0, offset)
+
+    total = ChatSession.query.count()
+    sessions = ChatSession.query.order_by(
+        ChatSession.updated_at.desc()
+    ).offset(offset).limit(limit).all()
+
     return jsonify({
-        'sessions': [s.to_dict() for s in sessions]
+        'sessions': [s.to_dict() for s in sessions],
+        'total': total,
+        'has_more': offset + len(sessions) < total,
     }), 200
 
 
