@@ -50,6 +50,11 @@ def update_skill(skill_id):
                     val = new_config[key]
                     if isinstance(val, str) and '***' in val:
                         new_config[key] = current.get(key)  # 保留原值，若无则置空
+        # Postgres 技能：database_url 若为脱敏占位（含 ****），则不覆盖，保留库中原文
+        elif skill.slug == 'postgres' and 'database_url' in new_config:
+            val = new_config.get('database_url')
+            if isinstance(val, str) and '****' in val:
+                new_config['database_url'] = current.get('database_url')
         skill.config = new_config
     if 'name' in data:
         skill.name = data['name']
