@@ -10,6 +10,7 @@ const SKILL_DOC_PATHS = {
 };
 
 const SKILL_ICONS = {
+  time: '/images/skills/time.svg',
   chat_tool: '/images/skills/chat_tool.svg',
   file: '/images/skills/file.svg',
   emby: '/images/skills/emby.svg',

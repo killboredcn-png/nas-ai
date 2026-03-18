@@ -6,8 +6,7 @@ from config import Config
 from utils.logger import logger
 from utils.http_client import post_with_retry
 
-from .memory import load_soul_memory, load_rules_memory, load_memories_for_chat
-from .context import get_current_time_str, get_system_context
+from .context import build_system_messages
 from .tools import build_tools_schema, execute_tool
 from .messages import save_message, save_tool_call_result
 
@@ -35,29 +34,11 @@ def chat_advanced_with_history(
         if not model:
             return {'success': False, 'error': '模型不存在'}
 
-        system_messages = []
-        if enable_memory:
-            soul = load_soul_memory()
-            if soul:
-                system_messages.append({'role': 'system', 'content': f"# AI 灵魂记忆\n\n{soul}"})
-            rules = load_rules_memory()
-            if rules:
-                system_messages.append({'role': 'system', 'content': f"# AI 沟通规则\n\n{rules}"})
-            short_term, long_term = load_memories_for_chat(message)
-            if short_term or long_term:
-                parts = []
-                if short_term:
-                    parts.append(f"# 短期记忆（近期每日记录）\n\n{short_term}")
-                if long_term:
-                    parts.append(f"# 长期记忆\n\n{long_term}")
-                if parts:
-                    system_messages.append({'role': 'system', 'content': "\n\n".join(parts)})
-        system_messages.append({'role': 'system', 'content': get_system_context()})
-        system_messages.append({'role': 'system', 'content': f"【当前时间】{get_current_time_str()} 北京时间。当用户询问时间时，必须直接使用此时间回答，切勿使用训练数据或其他推测。"})
-        if chat_mode == 'task':
-            system_messages.append({'role': 'system', 'content': "## 当前模式：任务模式\n\n你正在帮助用户执行具体任务。"})
-        else:
-            system_messages.append({'role': 'system', 'content': "## 当前模式：聊天模式\n\n你正在与用户进行日常对话。"})
+        system_messages = build_system_messages(
+            message=message,
+            chat_mode=chat_mode,
+            enable_memory=enable_memory,
+        )
 
         history_limited = history[-(max_history_messages * 2):] if history else []
         messages = system_messages + [{'role': m['role'], 'content': m['content']} for m in history_limited] + [{'role': 'user', 'content': message}]
