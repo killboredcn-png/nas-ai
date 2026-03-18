@@ -360,28 +360,33 @@
 .content-inner {
   flex: 1;
   min-height: 0;
-  overflow: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Scrollbar */
 .sidebar-nav::-webkit-scrollbar,
-.content-wrapper::-webkit-scrollbar {
+.content-wrapper::-webkit-scrollbar,
+.content-inner::-webkit-scrollbar {
   width: 6px;
 }
 
 .sidebar-nav::-webkit-scrollbar-track,
-.content-wrapper::-webkit-scrollbar-track {
+.content-wrapper::-webkit-scrollbar-track,
+.content-inner::-webkit-scrollbar-track {
   background: transparent;
 }
 
 .sidebar-nav::-webkit-scrollbar-thumb,
-.content-wrapper::-webkit-scrollbar-thumb {
+.content-wrapper::-webkit-scrollbar-thumb,
+.content-inner::-webkit-scrollbar-thumb {
   background: var(--border-color);
   border-radius: 3px;
 }
 
 .sidebar-nav::-webkit-scrollbar-thumb:hover,
-.content-wrapper::-webkit-scrollbar-thumb:hover {
+.content-wrapper::-webkit-scrollbar-thumb:hover,
+.content-inner::-webkit-scrollbar-thumb:hover {
   background: var(--text-tertiary);
 }
 
