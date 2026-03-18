@@ -21,7 +21,8 @@ import requests
 import time
 import json
 import threading
-from datetime import datetime
+from datetime import date, datetime, time as dt_time
+from decimal import Decimal
 
 # 连接超时设置（秒）
 CONNECTION_TIMEOUT = 300  # 5 分钟无活动自动断开
@@ -30,6 +31,28 @@ ACTIVE_CONNECTIONS: Dict[str, Dict[str, Any]] = {}  # 存储活跃连接
 
 # 全局变量，存储 SocketIO 实例
 _socketio = None
+
+
+def _to_json_serializable(obj: Any) -> Any:
+    """将对象转为 JSON 可序列化格式，避免 emit 时报 datetime/Decimal 等类型错误"""
+    if obj is None:
+        return None
+    if isinstance(obj, (datetime, date)):
+        return obj.isoformat()
+    if isinstance(obj, dt_time):
+        return obj.isoformat()
+    if isinstance(obj, Decimal):
+        return float(obj) if obj % 1 else int(obj)
+    if isinstance(obj, bytes):
+        try:
+            return obj.decode('utf-8')
+        except Exception:
+            return obj.hex()
+    if isinstance(obj, (list, tuple)):
+        return [_to_json_serializable(v) for v in obj]
+    if isinstance(obj, dict):
+        return {k: _to_json_serializable(v) for k, v in obj.items()}
+    return obj
 
 
 def _emit_with_sequence(event_name: str, data: Dict[str, Any], sequence_counter: List[int]):
@@ -247,7 +270,7 @@ def _handle_chat_message(data: Dict[str, Any]):
                 logger.info(f"收到 tool_result 事件 - 会话：{session_id}, 工具：{event.get('tool_name')}, 成功：{event.get('success')}")
                 tool_results_from_backend[call_id] = {
                     'tool_name': event.get('tool_name'),
-                    'result': event.get('result'),
+                    'result': _to_json_serializable(event.get('result')),
                     'success': event.get('success')
                 }
                 if call_id in pending_tool_calls:
@@ -255,7 +278,7 @@ def _handle_chat_message(data: Dict[str, Any]):
                 _emit_with_sequence('tool:executed', {
                     'call_id': call_id,
                     'tool_name': event.get('tool_name'),
-                    'result': event.get('result'),
+                    'result': _to_json_serializable(event.get('result')),
                     'success': event.get('success'),
                     'session_id': session_id,
                     'summary': event.get('summary'),
