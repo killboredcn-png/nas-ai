@@ -115,6 +115,58 @@
   padding: 24px;
 }
 
+/* 长期记忆：Markdown 文档式渲染，编辑按钮在标题后 */
+.long-term-memory-doc {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.memory-block {
+  border-bottom: 1px solid #f0f0f0;
+  padding-bottom: 24px;
+}
+
+.memory-block:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.memory-block-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.memory-block-header .memory-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+
+.memory-block-header .ant-btn {
+  padding: 0 4px;
+  height: auto;
+}
+
+.memory-block-divider {
+  height: 1px;
+  background: #e8e8e8;
+  margin-bottom: 12px;
+}
+
+.memory-block-content {
+  padding-left: 0;
+}
+
+.memory-block-content .markdown-body {
+  font-size: 14px;
+  line-height: 1.8;
+}
+
 .loading-wrapper {
   display: flex;
   justify-content: center;
