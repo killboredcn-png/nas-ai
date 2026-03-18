@@ -138,10 +138,10 @@ def update_workspace_file():
 
 
 def _parse_ai_name_from_soul(content: str) -> str:
-    """从 soul.md 内容中解析 AI 名称（匹配「名称：」后的值）"""
+    """从 soul.md 内容中解析 AI 名称（匹配「名字：」或「名称：」后的值）"""
     if not content or not content.strip():
         return ''
-    m = re.search(r'(?:\*\*名称[：:]\*\*|名称[：:])\s*([^\n*]+)', content)
+    m = re.search(r'(?:\*\*(?:名字|名称)[：:]\*\*|(?:名字|名称)[：:])\s*([^\n*]+)', content)
     return (m.group(1).strip() if m else '') or ''
 
 
