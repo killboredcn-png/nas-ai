@@ -56,12 +56,15 @@ function KnowledgeBaseManager() {
   const [shortTermPath, setShortTermPath] = useState('')
   const [shortTermOptions, setShortTermOptions] = useState([])
 
-  // 长期记忆（数据库，以 markdown 文档形式展示）
-  const [longTermMarkdown, setLongTermMarkdown] = useState('')
+  // 长期记忆（数据库，列表展示）
+  const [longTermMemories, setLongTermMemories] = useState([])
   const [memorySearchKeyword, setMemorySearchKeyword] = useState('')
   const [memorySearchStartDate, setMemorySearchStartDate] = useState(null)
   const [memorySearchEndDate, setMemorySearchEndDate] = useState(null)
   const [memoryModalVisible, setMemoryModalVisible] = useState(false)
+  const [editingMemoryId, setEditingMemoryId] = useState(null)
+  const [editingContent, setEditingContent] = useState('')
+  const [savingMemoryId, setSavingMemoryId] = useState(null)
   const [memoryForm] = Form.useForm()
 
   // 系统上下文
@@ -122,45 +125,34 @@ function KnowledgeBaseManager() {
     if (['soul', 'rules', 'short_term'].includes(activeTab)) {
       loadCurrentFile()
     } else if (activeTab === 'long_term') {
-      loadRecentLongTermMemories()
+      loadLongTermMemoriesList()
     } else {
       loadContexts()
     }
   }, [activeTab, shortTermPath])
 
-  // 加载最近几条长期记忆
-  const loadRecentLongTermMemories = async () => {
+  // 加载长期记忆列表
+  const loadLongTermMemoriesList = async () => {
     setLoading(true)
     try {
-      const data = await knowledgeAPI.getLongTermMemories(10)
-      setLongTermMarkdown(data.content || '')
-    } catch (err) {
-      console.error('加载长期记忆失败:', err)
-      message.error(err.message || '加载失败')
-      setLongTermMarkdown('')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  // 搜索长期记忆
-  const searchLongTermMemories = async () => {
-    setLoading(true)
-    try {
-      const data = await knowledgeAPI.searchLongTermMemories({
+      const data = await knowledgeAPI.getLongTermMemoriesList({
         keyword: memorySearchKeyword || undefined,
         start_date: memorySearchStartDate ? memorySearchStartDate.format('YYYY-MM-DD') : undefined,
         end_date: memorySearchEndDate ? memorySearchEndDate.format('YYYY-MM-DD') : undefined,
         limit: 50
       })
-      setLongTermMarkdown(data.content || '')
+      setLongTermMemories(data.memories || [])
     } catch (err) {
-      console.error('搜索长期记忆失败:', err)
-      message.error(err.message || '搜索失败')
+      console.error('加载长期记忆失败:', err)
+      message.error(err.message || '加载失败')
+      setLongTermMemories([])
     } finally {
       setLoading(false)
     }
   }
+
+  // 搜索长期记忆（复用列表加载）
+  const searchLongTermMemories = () => loadLongTermMemoriesList()
 
   const openMemoryModal = () => {
     memoryForm.resetFields()
@@ -177,11 +169,55 @@ function KnowledgeBaseManager() {
       })
       message.success('已添加记忆')
       setMemoryModalVisible(false)
-      loadRecentLongTermMemories()
+      loadLongTermMemoriesList()
     } catch (err) {
       console.error('添加记忆失败:', err)
       message.error(err.message || '添加失败')
     }
+  }
+
+  const startEditMemory = (mem) => {
+    setEditingMemoryId(mem.id)
+    setEditingContent(mem.content || '')
+  }
+
+  const cancelEditMemory = () => {
+    setEditingMemoryId(null)
+    setEditingContent('')
+  }
+
+  const saveMemoryInline = async (mem) => {
+    setSavingMemoryId(mem.id)
+    try {
+      await knowledgeAPI.updateLongTermMemory(mem.id, { content: editingContent })
+      message.success('已保存')
+      setEditingMemoryId(null)
+      setEditingContent('')
+      loadLongTermMemoriesList()
+    } catch (err) {
+      console.error('更新记忆失败:', err)
+      message.error(err.message || '更新失败')
+    } finally {
+      setSavingMemoryId(null)
+    }
+  }
+
+  const deleteMemory = (record) => {
+    Modal.confirm({
+      title: '确认删除',
+      content: '确定要删除这条记忆吗？',
+      onOk: async () => {
+        try {
+          await knowledgeAPI.deleteLongTermMemory(record.id)
+          message.success('已删除')
+          setEditingMemoryId(null)
+          loadLongTermMemoriesList()
+        } catch (err) {
+          console.error('删除记忆失败:', err)
+          message.error(err.message || '删除失败')
+        }
+      }
+    })
   }
 
   // 保存当前文件
@@ -340,12 +376,12 @@ function KnowledgeBaseManager() {
       return (
         <div className="soul-tab">
           <div className="tab-header">
-            <Title level={4}>长期记忆（数据库存储）</Title>
+            <Title level={4}>长期记忆</Title>
             <Space wrap>
-              <Button type="primary" icon={<PlusOutlined />} onClick={openMemoryModal}>
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => openMemoryModal()}>
                 新增记忆
               </Button>
-              <Button icon={<ReloadOutlined />} onClick={loadRecentLongTermMemories}>
+              <Button icon={<ReloadOutlined />} onClick={loadLongTermMemoriesList}>
                 刷新
               </Button>
             </Space>
@@ -374,7 +410,7 @@ function KnowledgeBaseManager() {
               <Button type="primary" onClick={searchLongTermMemories}>
                 搜索
               </Button>
-              <Button onClick={() => { setMemorySearchKeyword(''); setMemorySearchStartDate(null); setMemorySearchEndDate(null); loadRecentLongTermMemories() }}>
+              <Button onClick={() => { setMemorySearchKeyword(''); setMemorySearchStartDate(null); setMemorySearchEndDate(null); loadLongTermMemoriesList() }}>
                 重置
               </Button>
             </Space>
@@ -382,9 +418,66 @@ function KnowledgeBaseManager() {
           <div className="soul-content">
             {loading ? (
               <div className="loading-wrapper"><Spin size="large" /></div>
-            ) : longTermMarkdown ? (
-              <div className="soul-preview">
-                <MarkdownRenderer content={longTermMarkdown} />
+            ) : longTermMemories.length > 0 ? (
+              <div className="long-term-memory-doc soul-preview">
+                {longTermMemories.map((mem) => {
+                  const isEditing = editingMemoryId === mem.id
+                  return (
+                    <div key={mem.id} className="memory-block">
+                      <div className="memory-block-header">
+                        <h2 className="memory-title">{mem.title || '未分类'}</h2>
+                        <Space size="small">
+                          {isEditing ? (
+                            <>
+                              <Button
+                                type="link"
+                                size="small"
+                                icon={<SaveOutlined />}
+                                loading={savingMemoryId === mem.id}
+                                onClick={() => saveMemoryInline(mem)}
+                              />
+                              <Button
+                                type="link"
+                                size="small"
+                                danger
+                                icon={<DeleteOutlined />}
+                                onClick={() => deleteMemory(mem)}
+                              />
+                              <Button
+                                type="link"
+                                size="small"
+                                onClick={cancelEditMemory}
+                              >
+                                取消
+                              </Button>
+                            </>
+                          ) : (
+                            <Button
+                              type="link"
+                              size="small"
+                              icon={<EditOutlined />}
+                              onClick={() => startEditMemory(mem)}
+                            />
+                          )}
+                        </Space>
+                      </div>
+                      <div className="memory-block-divider" />
+                      <div className="memory-block-content">
+                        {isEditing ? (
+                          <TextArea
+                            value={editingContent}
+                            onChange={(e) => setEditingContent(e.target.value)}
+                            rows={12}
+                            className="soul-textarea"
+                            placeholder="编辑 Markdown 内容..."
+                          />
+                        ) : (
+                          <MarkdownRenderer content={mem.content || ''} />
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
             ) : (
               <div className="empty-file-hint">暂无长期记忆，可点击「新增记忆」添加</div>
@@ -573,8 +666,9 @@ function KnowledgeBaseManager() {
       >
         <Form form={memoryForm} layout="vertical">
           <Form.Item
-            label="分类标题（可选）"
+            label="分类标题"
             name="title"
+            rules={[{ required: true, message: '请输入分类标题' }]}
             extra="如：用户偏好、游戏模式。多个片段可共用同一分类"
           >
             <Input placeholder="例如：用户偏好" />
