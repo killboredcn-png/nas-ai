@@ -151,9 +151,12 @@ export const modelsAPI = {
  */
 export const chatAPI = {
   /**
-   * 获取所有会话列表
+   * 获取会话列表（分页）
+   * @param {number} [limit=20] - 每页数量
+   * @param {number} [offset=0] - 偏移量
    */
-  getSessions: () => request(`${API_BASE}/chat/sessions`),
+  getSessions: (limit = 20, offset = 0) =>
+    request(`${API_BASE}/chat/sessions?limit=${limit}&offset=${offset}`),
 
   /**
    * 创建新会话
