@@ -96,6 +96,10 @@ def process_message_and_reply(
                 content_to_send = '（用户开启了新会话）'
 
             # 保存用户消息（含聊天工具名称，供前端展示）
+            # 根因：飞书子进程中 ChatMessage 构造函数曾报 invalid keyword argument，
+            # 且先 add 再 set 可确保 SQLAlchemy 正确追踪并持久化 chat_tool_name
+            chat_tool_name_val = tool.name if tool else None
+            logger.debug('[聊天工具] chat_tool_name 准备写入 tool_id=%s tool.name=%r chat_tool_name=%r', tool_id, tool.name if tool else None, chat_tool_name_val)
             user_msg = ChatMessage(
                 session_id=session.id,
                 model_id=session.model_id,
@@ -104,12 +108,13 @@ def process_message_and_reply(
                 platform_message_id=platform_message_id,
                 platform_user_name=platform_user_name,
             )
-            user_msg.chat_tool_name = tool.name if tool else None
             db.session.add(user_msg)
+            user_msg.chat_tool_name = chat_tool_name_val
             # 更新会话的 chat_tool_id，使 session.to_dict() 能返回 chat_tool_name
             session.chat_tool_id = tool_id
             session.source = 'chat_tool'
             db.session.commit()
+            logger.debug('[聊天工具] chat_tool_name 已提交 user_msg.id=%s chat_tool_name=%r', user_msg.id, getattr(user_msg, 'chat_tool_name', None))
 
             history = get_conversation_history(session_id=session.id, limit=40)
             history = history[:-1]
@@ -158,4 +163,11 @@ def get_session_messages(session_id: int) -> list:
         session_id=session_id
     ).order_by(ChatMessage.created_at.asc()).all()
     msg_list = [m.to_dict() for m in messages]
-    return merge_messages_for_display(msg_list)
+    # debug: 聊天工具会话中用户消息缺失 chat_tool_name 时告警，便于排查前端不显示来源标签
+    session = ChatSession.query.get(session_id)
+    if session and session.source == 'chat_tool':
+        for m in msg_list:
+            if m.get('role') == 'user' and not m.get('chat_tool_name'):
+                logger.warning('[聊天工具] 用户消息缺失 chat_tool_name session_id=%s msg_id=%s platform_message_id=%s', session_id, m.get('id'), m.get('platform_message_id'))
+    merged = merge_messages_for_display(msg_list)
+    return merged
