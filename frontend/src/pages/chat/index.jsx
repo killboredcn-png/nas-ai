@@ -5,7 +5,7 @@ import './Chat.css'
 import ChatWelcome from './ChatWelcome'
 import ChatMessageList from './ChatMessageList'
 import ChatInputArea from './ChatInputArea'
-import { authAPI, modelsAPI, chatAPI, chatToolsAPI } from '../../api'
+import { authAPI, modelsAPI, chatAPI, chatToolsAPI, knowledgeAPI } from '../../api'
 import { wsService } from '../../utils/websocket'
 
 function Chat() {
@@ -21,6 +21,7 @@ function Chat() {
   const [isComposing, setIsComposing] = useState(false)
   const [userAvatar, setUserAvatar] = useState(null)
   const [refreshing, setRefreshing] = useState(false)
+  const [aiName, setAiName] = useState('')  // 来自 soul.md 的 AI 名称，如「小助理」
 
   // 流式响应状态
   const [isStreaming, setIsStreaming] = useState(false)
@@ -531,6 +532,22 @@ function Chat() {
     }
     fetchUserAvatar()
 
+    // 获取 AI 名称（来自 soul.md）
+    const fetchAiName = async () => {
+      try {
+        const data = await knowledgeAPI.getSoul()
+        if (data?.ai_name) setAiName(data.ai_name)
+      } catch (err) {
+        console.error('获取 AI 名称失败:', err)
+      }
+    }
+    fetchAiName()
+
+    const handleSoulUpdated = () => {
+      fetchAiName()
+    }
+    window.addEventListener('soulUpdated', handleSoulUpdated)
+
     const handleUserAvatarUpdated = (event) => {
       const { avatar_url } = event.detail || {}
       if (avatar_url) setUserAvatar(avatar_url)
@@ -612,6 +629,7 @@ function Chat() {
       window.removeEventListener('newChat', handleNewChatEvent)
       window.removeEventListener('userAvatarUpdated', handleUserAvatarUpdated)
       window.removeEventListener('modelActivated', handleModelActivated)
+      window.removeEventListener('soulUpdated', handleSoulUpdated)
     }
   }, [fetchActiveModel, location.pathname])
 
@@ -910,6 +928,7 @@ function Chat() {
           <ChatMessageList
             messages={messages}
             activeModel={activeModel}
+            aiName={aiName}
             userAvatar={userAvatar}
             isChatToolSession={isChatToolSession}
             activeSession={activeSession}

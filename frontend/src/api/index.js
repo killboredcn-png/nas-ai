@@ -401,6 +401,9 @@ export const knowledgeAPI = {
   /** 获取 workspace 文件列表 */
   getWorkspaceFiles: () => request(`${API_BASE}/knowledge/workspace_files`),
 
+  /** 获取 AI 身份配置 (soul.md)，含 ai_name */
+  getSoul: () => request(`${API_BASE}/knowledge/soul`),
+
   /** 获取 workspace 文件内容 */
   getWorkspaceFile: (path) =>
     request(`${API_BASE}/knowledge/workspace_file?path=${encodeURIComponent(path)}`),

@@ -411,6 +411,15 @@
   font-size: 12px;
   color: var(--text-tertiary);
   margin-top: 8px;
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 0.75em;
+}
+.message-time-model {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-tertiary);
 }
 
 /* 流式光标 */

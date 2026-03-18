@@ -3,6 +3,7 @@ import AssistantMessageContent from '../../components/AssistantMessageContent'
 export default function ChatMessageList({
   messages,
   activeModel,
+  aiName,
   userAvatar,
   isChatToolSession,
   activeSession,
@@ -41,7 +42,7 @@ export default function ChatMessageList({
                   {msg.platform_user_name || '你'}
                 </>
               ) : (
-                msg.model_name || activeModel?.name
+                aiName || msg.model_name || activeModel?.name
               )}
             </div>
             <div className="message-text">
@@ -68,7 +69,10 @@ export default function ChatMessageList({
               ) : null}
             </div>
             <div className="message-time">
-              {new Date(msg.created_at).toLocaleString('zh-CN')}
+              {msg.role === 'assistant' && (msg.model_name || activeModel?.name) && (
+                <span className="message-time-model">{msg.model_name || activeModel?.name}</span>
+              )}
+              <span>{new Date(msg.created_at).toLocaleString('zh-CN')}</span>
             </div>
           </div>
         </div>
