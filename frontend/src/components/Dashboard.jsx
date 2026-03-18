@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useNavigate, useLocation, Outlet } from 'react-router-dom'
 import {
   MessageOutlined,
@@ -69,6 +69,11 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.innerWidth < MOBILE_BREAKPOINT)
   const [sessions, setSessions] = useState([])
+  const [sessionsTotal, setSessionsTotal] = useState(0)
+  const [sessionsHasMore, setSessionsHasMore] = useState(false)
+  const [sessionsLoading, setSessionsLoading] = useState(false)
+  const sessionsOffsetRef = useRef(0)
+  const loadMoreSentinelRef = useRef(null)
   const [activeModel, setActiveModel] = useState(null)
   const [activeSession, setActiveSession] = useState(null)
   const [models, setModels] = useState([])
@@ -190,22 +195,44 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
     }
   }
 
-  const fetchSessions = async () => {
+  const SESSIONS_PAGE_SIZE = 20
+
+  const fetchSessions = useCallback(async (append = false) => {
+    if (sessionsLoading) return
+    setSessionsLoading(true)
     try {
-      const chatData = await chatAPI.getSessions()
+      const offset = append ? sessionsOffsetRef.current : 0
+      const chatData = await chatAPI.getSessions(SESSIONS_PAGE_SIZE, offset)
       const list = (chatData.sessions || []).map(s => ({ ...s, source: s.source || 'chat' }))
-      setSessions(list)
+      setSessionsTotal(chatData.total ?? list.length)
+      setSessionsHasMore(chatData.has_more ?? false)
+      sessionsOffsetRef.current = offset + list.length
+      if (append) {
+        setSessions(prev => [...prev, ...list])
+      } else {
+        setSessions(list)
+      }
     } catch (err) {
       console.error('获取会话列表失败:', err)
+    } finally {
+      setSessionsLoading(false)
     }
-  }
+  }, [])
+
+  const loadMoreSessions = useCallback(() => {
+    if (sessionsHasMore && !sessionsLoading) {
+      fetchSessions(true)
+    }
+  }, [sessionsHasMore, sessionsLoading, fetchSessions])
 
   useEffect(() => {
     fetchModels()
     fetchSessions()
+  }, [fetchSessions])
 
+  useEffect(() => {
     const handleRefreshSessions = () => {
-      fetchSessions()
+      fetchSessions(false)
     }
     const handleModelActivated = (event) => {
       const { model } = event.detail || {}
@@ -229,7 +256,22 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
       window.removeEventListener('refreshSessions', handleRefreshSessions)
       window.removeEventListener('modelActivated', handleModelActivated)
     }
-  }, [])
+  }, [fetchSessions])
+
+  // 滚动到底部时加载更多会话
+  useEffect(() => {
+    const sentinel = loadMoreSentinelRef.current
+    if (!sentinel || !sessionsHasMore || sessionsLoading) return
+    const listEl = sentinel.closest('.chat-history-list')
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) loadMoreSessions()
+      },
+      { root: listEl || null, rootMargin: '100px', threshold: 0.1 }
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [sessionsHasMore, sessionsLoading, loadMoreSessions])
 
   // 监听切换会话事件，同步更新 Dashboard 的 activeSession 状态
   useEffect(() => {
@@ -380,6 +422,9 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
       ])
       message.success('已清空所有历史会话')
       setSessions([])
+      setSessionsTotal(0)
+      setSessionsHasMore(false)
+      sessionsOffsetRef.current = 0
       setActiveSession(null)
       window.dispatchEvent(new CustomEvent('newChat', {
         detail: { session: null }
@@ -462,7 +507,7 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
               <span>历史会话</span>
               <Popconfirm
                 title="清空历史会话"
-                description={`确定要清空所有历史会话吗？共有 ${sessions.length} 个会话，此操作不可恢复。`}
+                description={`确定要清空所有历史会话吗？共有 ${sessionsTotal} 个会话，此操作不可恢复。`}
                 onConfirm={handleClearAllSessions}
                 okText="确定"
                 cancelText="取消"
@@ -477,31 +522,48 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
               </Popconfirm>
             </div>
             <div className="chat-history-list">
-              {sessions.length === 0 ? (
+              {sessions.length === 0 && !sessionsLoading && (
                 <div className="empty-history">
                   <MessageOutlined />
                   <span>暂无会话</span>
                 </div>
-              ) : (
-                sessions.map((session) => (
-                  <div
-                    key={`${session.source || 'chat'}-${session.id}`}
-                    className={`history-item ${activeSession?.id === session.id && (activeSession?.source || 'chat') === (session.source || 'chat') ? 'active' : ''}`}
-                    onClick={() => handleSelectSession(session)}
-                  >
-                    <div className="history-content">
-                      <div className="history-name">
-                        {session.title || `会话 ${session.id}`}
+              )}
+              {sessions.length === 0 && sessionsLoading && (
+                <div className="empty-history">
+                  <Spin size="small" />
+                  <span>加载中...</span>
+                </div>
+              )}
+              {sessions.length > 0 && (
+                <>
+                  {sessions.map((session) => (
+                    <div
+                      key={`${session.source || 'chat'}-${session.id}`}
+                      className={`history-item ${activeSession?.id === session.id && (activeSession?.source || 'chat') === (session.source || 'chat') ? 'active' : ''}`}
+                      onClick={() => handleSelectSession(session)}
+                    >
+                      <div className="history-content">
+                        <div className="history-name">
+                          {session.title || `会话 ${session.id}`}
+                        </div>
                       </div>
+                      <Button
+                        type="text"
+                        className="delete-session-btn"
+                        icon={<DeleteOutlined />}
+                        onClick={(e) => handleDeleteSession(session, e)}
+                      />
                     </div>
-                    <Button
-                      type="text"
-                      className="delete-session-btn"
-                      icon={<DeleteOutlined />}
-                      onClick={(e) => handleDeleteSession(session, e)}
-                    />
-                  </div>
-                ))
+                  ))}
+                  {sessionsHasMore && (
+                    <div ref={loadMoreSentinelRef} className="load-more-sentinel" style={{ height: 1, visibility: 'hidden' }} />
+                  )}
+                  {sessionsLoading && (
+                    <div className="load-more-loading">
+                      <Spin size="small" />
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
