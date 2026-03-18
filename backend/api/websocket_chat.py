@@ -392,16 +392,8 @@ def _handle_tool_result(data: Dict[str, Any]):
             # 简化方案：直接复用 chat_stream_advanced，但传入一个特殊标记
             # 这里我们手动构建一次 AI 调用，使用与 chat_stream_advanced 相同的逻辑
             
-            from services.chat_service import (
-                get_conversation_history,
-                load_soul_memory,
-                load_rules_memory,
-                load_memories_for_chat,
-                get_system_context,
-                build_tools_schema
-            )
-            from services.chat_service.context import get_current_time_str
-            
+            from services.chat_service import get_conversation_history, build_system_messages
+
             history_messages = get_conversation_history(
                 session_id=session_id,
                 limit=20
@@ -423,59 +415,19 @@ def _handle_tool_result(data: Dict[str, Any]):
                 last_content = history_messages[-1].get('content') or ''
                 history_messages = history_messages[:-1]
 
-            # 构建消息列表：系统消息 + 历史（不含最后一条 assistant）+ 带 tool_calls 的 assistant + tool 结果
-            messages = []
-            soul_memory = load_soul_memory()
-            if soul_memory:
-                messages.append({
-                    'role': 'system',
-                    'content': f"# AI 灵魂记忆\n\n{soul_memory}"
-                })
-            rules_memory = load_rules_memory()
-            if rules_memory:
-                messages.append({
-                    'role': 'system',
-                    'content': f"# AI 沟通规则\n\n{rules_memory}"
-                })
-            # 使用最后一条用户消息加载记忆
+            # 使用最后一条用户消息构建系统消息（与 chat_stream/chat_advanced 统一逻辑，含当前时间）
             last_user_msg = ''
             for m in reversed(history_messages):
                 if m.get('role') == 'user':
                     last_user_msg = m.get('content') or ''
                     break
-            short_term, long_term = load_memories_for_chat(last_user_msg)
-            if short_term or long_term:
-                parts = []
-                if short_term:
-                    parts.append(f"# 短期记忆（近期每日记录）\n\n{short_term}")
-                if long_term:
-                    parts.append(f"# 长期记忆\n\n{long_term}")
-                if parts:
-                    messages.append({
-                        'role': 'system',
-                        'content': "\n\n".join(parts)
-                    })
-            messages.append({
-                'role': 'system',
-                'content': get_system_context()
-            })
-            messages.append({
-                'role': 'system',
-                'content': f"【当前时间】{get_current_time_str()} 北京时间。当用户询问时间时，必须直接使用此时间回答，切勿使用训练数据或其他推测。"
-            })
             chat_mode = chat_context.get('chat_mode', 'chat')
-            if chat_mode == 'task':
-                messages.append({
-                    'role': 'system',
-                    'content': "## 当前模式：任务模式\n\n你正在帮助用户执行具体任务。"
-                })
-            else:
-                messages.append({
-                    'role': 'system',
-                    'content': "## 当前模式：聊天模式\n\n你正在与用户进行日常对话。"
-                })
-
-            messages.extend(history_messages)
+            system_messages = build_system_messages(
+                message=last_user_msg,
+                chat_mode=chat_mode,
+                enable_memory=True,
+            )
+            messages = system_messages + list(history_messages)
 
             # 按 OpenAI 格式：assistant 消息带 tool_calls，随后每条 tool 结果对应一个 role=tool
             tool_results = ACTIVE_CONNECTIONS[sid].get('tool_results', {})

@@ -325,13 +325,6 @@ class Skill(db.Model):
 
         db.session.commit()
 
-        # 删除已废弃的时间技能
-        time_skill = cls.query.filter_by(slug='time').first()
-        if time_skill:
-            Tool.query.filter_by(skill_id=time_skill.id).update({'skill_id': None})
-            db.session.delete(time_skill)
-            db.session.commit()
-
         # 关联工具到技能
         file_skill = cls.query.filter_by(name='文件操作').first()
         if file_skill:
