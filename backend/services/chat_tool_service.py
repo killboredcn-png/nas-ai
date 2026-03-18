@@ -78,8 +78,7 @@ def process_message_and_reply(
                 chat_tool_user.last_message_at = now_beijing()
                 db.session.commit()
 
-            # 使用统一会话逻辑：匹配最新会话，跨天且上条消息超过1小时才新建
-            # 会话标题与网页端一致：优先使用用户消息前 10 字，空则用「会话」
+            # 使用统一会话逻辑，不与聊天工具绑定（与网页端一致）
             initial_title = ((message_content or '').strip()[:10] or '会话') if message_content else '会话'
             session, err = get_or_create_unified_session(
                 model_id=model_id,
@@ -110,9 +109,6 @@ def process_message_and_reply(
             )
             db.session.add(user_msg)
             user_msg.chat_tool_name = chat_tool_name_val
-            # 更新会话的 chat_tool_id，使 session.to_dict() 能返回 chat_tool_name
-            session.chat_tool_id = tool_id
-            session.source = 'chat_tool'
             db.session.commit()
             logger.debug('[聊天工具] chat_tool_name 已提交 user_msg.id=%s chat_tool_name=%r', user_msg.id, getattr(user_msg, 'chat_tool_name', None))
 

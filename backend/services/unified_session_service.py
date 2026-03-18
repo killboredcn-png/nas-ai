@@ -45,10 +45,8 @@ def get_or_create_unified_session(
         session = _create_session(model_id, initial_title, source='chat')
         return session, None
 
-    # 2. 查 chat_messages 中 id 最大的一条消息（按 model_id 限定，避免跨模型混用）
-    last_msg = ChatMessage.query.filter_by(model_id=model_id).order_by(
-        ChatMessage.id.desc()
-    ).first()
+    # 2. 查 chat_messages 中 id 最大的一条消息（全局，不按 model_id 过滤）
+    last_msg = ChatMessage.query.order_by(ChatMessage.id.desc()).first()
 
     if not last_msg or not last_msg.session_id:
         session = _create_session(model_id, initial_title, source='chat')
