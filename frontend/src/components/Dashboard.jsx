@@ -211,10 +211,14 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
       const { model } = event.detail || {}
       if (model) {
         setActiveModel(model)
-        setActiveSession(null)  // 切换模型后清空会话，避免显示旧会话
-        window.dispatchEvent(new CustomEvent('switchChatModel', {
-          detail: { model, session: null, messages: [] }
-        }))
+        // 模型与会话独立，切换模型时保留当前会话，实现无缝切换
+        setActiveSession(prev => {
+          const kept = prev
+          window.dispatchEvent(new CustomEvent('switchChatModel', {
+            detail: { model, session: kept, messages: undefined }
+          }))
+          return kept
+        })
       }
     }
 

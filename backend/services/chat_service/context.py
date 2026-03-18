@@ -31,36 +31,46 @@ def build_system_messages(
     message: str,
     chat_mode: str = 'chat',
     enable_memory: bool = True,
+    merge_into_single: bool = True,
 ) -> List[Dict[str, Any]]:
     """
     构建统一的系统消息列表（含当前时间、系统上下文、记忆等）
     供网页端、聊天工具、计划任务等所有入口统一使用，确保 AI 始终知道当前时间
+
+    Args:
+        message: 用户消息（用于检索相关记忆）
+        chat_mode: 'chat' 或 'task'
+        enable_memory: 是否加载 soul、rules、记忆
+        merge_into_single: 是否合并为单条 system 消息。部分模型（如 MiniMax-M2.5）
+            对多条 system 支持不完整，合并后可确保时间、system_context 等都能被读取。
     """
-    system_messages: List[Dict[str, Any]] = []
+    parts: List[str] = []
     if enable_memory:
         from .memory import load_soul_memory, load_rules_memory, load_memories_for_chat
         soul = load_soul_memory()
         if soul:
-            system_messages.append({'role': 'system', 'content': f"# AI 灵魂记忆\n\n{soul}"})
+            parts.append(f"# AI 灵魂记忆\n\n{soul}")
         rules = load_rules_memory()
         if rules:
-            system_messages.append({'role': 'system', 'content': f"# AI 沟通规则\n\n{rules}"})
+            parts.append(f"# AI 沟通规则\n\n{rules}")
         short_term, long_term = load_memories_for_chat(message)
         if short_term or long_term:
-            parts = []
+            mem_parts = []
             if short_term:
-                parts.append(f"# 短期记忆（近期每日记录）\n\n{short_term}")
+                mem_parts.append(f"# 短期记忆（近期每日记录）\n\n{short_term}")
             if long_term:
-                parts.append(f"# 长期记忆\n\n{long_term}")
-            if parts:
-                system_messages.append({'role': 'system', 'content': "\n\n".join(parts)})
-    system_messages.append({'role': 'system', 'content': get_system_context()})
-    system_messages.append({
-        'role': 'system',
-        'content': f"【当前时间】{get_current_time_str()} 北京时间。当用户询问时间时，必须直接使用此时间回答，切勿使用训练数据或其他推测。"
-    })
+                mem_parts.append(f"# 长期记忆\n\n{long_term}")
+            if mem_parts:
+                parts.append("\n\n".join(mem_parts))
+    parts.append(get_system_context())
+    parts.append(
+        f"【当前时间】{get_current_time_str()} 北京时间。当用户询问时间时，必须直接使用此时间回答，切勿使用训练数据或其他推测。"
+    )
     if chat_mode == 'task':
-        system_messages.append({'role': 'system', 'content': "## 当前模式：任务模式\n\n你正在帮助用户执行具体任务。"})
+        parts.append("## 当前模式：任务模式\n\n你正在帮助用户执行具体任务。")
     else:
-        system_messages.append({'role': 'system', 'content': "## 当前模式：聊天模式\n\n你正在与用户进行日常对话。"})
-    return system_messages
+        parts.append("## 当前模式：聊天模式\n\n你正在与用户进行日常对话。")
+
+    if merge_into_single:
+        return [{'role': 'system', 'content': "\n\n---\n\n".join(parts)}]
+    return [{'role': 'system', 'content': p} for p in parts]

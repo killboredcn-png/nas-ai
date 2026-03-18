@@ -87,7 +87,14 @@ def _handle_chat_message(data: Dict[str, Any]):
     # 更新最后活动时间
     ACTIVE_CONNECTIONS[sid]['last_active'] = time.time()
 
-    model_id = data.get('model_id')
+    # 从数据库查询当前激活的模型，不使用前端传入的 model_id
+    active_model = AIModel.query.filter_by(is_active=True).first()
+    if not active_model:
+        emit('error', {'message': '请先激活一个 AI 模型'})
+        return
+    model = active_model
+    model_id = model.id
+
     message = data.get('message', '').strip()
     session_id: Optional[int] = data.get('session_id')
     force_new_session: bool = data.get('force_new_session', False)
@@ -95,11 +102,6 @@ def _handle_chat_message(data: Dict[str, Any]):
 
     if not message:
         emit('error', {'message': '消息不能为空'})
-        return
-
-    model = AIModel.query.get(model_id)
-    if not model:
-        emit('error', {'message': '模型不存在'})
         return
 
     chat_session: Optional[ChatSession] = None
@@ -175,6 +177,7 @@ def _handle_chat_message(data: Dict[str, Any]):
                 _emit_with_sequence('response:start', {
                     'session_id': session_id,
                     'model': event.get('model'),
+                    'model_name': event.get('model'),
                     'is_continuation': event.get('is_continuation', False)
                 }, sequence_counter)
             
@@ -233,7 +236,9 @@ def _handle_chat_message(data: Dict[str, Any]):
                     'message_id': event.get('message_id'),
                     'chunk_count': event.get('chunk_count'),
                     'elapsed_time': elapsed_time,
-                    'aborted': event.get('aborted', False)
+                    'aborted': event.get('aborted', False),
+                    'model': model.name,
+                    'model_name': model.name
                 }, sequence_counter)
             
             elif event_type == 'tool_result':
@@ -270,7 +275,6 @@ def _handle_chat_message(data: Dict[str, Any]):
             ACTIVE_CONNECTIONS[sid]['pending_tool_calls'] = pending_tool_calls
             ACTIVE_CONNECTIONS[sid]['ai_tool_calls'] = ai_tool_calls
             ACTIVE_CONNECTIONS[sid]['chat_context'] = {
-                'model_id': model_id,
                 'session_id': session_id,
                 'chat_mode': chat_mode
             }
@@ -323,13 +327,20 @@ def _handle_tool_result(data: Dict[str, Any]):
         # 使用前端传递的 session_id（如果有的话），否则使用存储的上下文
         # 这样可以确保前端切换会话后，工具结果发送到正确的会话
         session_id = frontend_session_id if frontend_session_id else chat_context.get('session_id')
-        model_id = chat_context.get('model_id')
         
         # 验证 session_id 是否存在
         if not session_id:
             logger.error(f"无法确定会话 ID - SID: {sid}, 前端传递：{frontend_session_id}, 上下文：{chat_context.get('session_id')}")
             emit('error', {'message': '无法确定会话 ID', 'session_id': frontend_session_id})
             return
+        
+        # 从数据库查询当前激活的模型，不使用存储的 model_id（支持用户切换模型后无缝继续）
+        active_model = AIModel.query.filter_by(is_active=True).first()
+        if not active_model:
+            emit('error', {'message': '请先激活一个 AI 模型', 'session_id': session_id})
+            return
+        model = active_model
+        model_id = model.id
 
         # 防止同一工具结果被重复处理（避免重复执行、对话错乱）
         if 'tool_results' not in ACTIVE_CONNECTIONS[sid]:
@@ -365,10 +376,6 @@ def _handle_tool_result(data: Dict[str, Any]):
             logger.info(f"所有工具调用完成，继续 AI 对话 - 会话：{session_id}, 工具结果数：{len(ACTIVE_CONNECTIONS[sid].get('tool_results', {}))}")
 
             # 只把「当前请求」对应的工具结果写入 DB，避免与 chat_service 已保存的重复，造成刷新后同一条工具多次渲染
-            model = AIModel.query.get(model_id)
-            if not model:
-                emit('error', {'message': '模型不存在', 'session_id': session_id})
-                return
             from services.chat_service import save_tool_call_result
             if call_id in ACTIVE_CONNECTIONS[sid].get('tool_results', {}):
                 tool_result_data = ACTIVE_CONNECTIONS[sid]['tool_results'][call_id]
@@ -496,7 +503,8 @@ def _handle_tool_result(data: Dict[str, Any]):
                 # 发送响应开始事件（工具结果后的继续响应，前端据此不新建消息）
                 _emit_with_sequence('response:start', {
                     'session_id': session_id,
-                    'model': model_id,
+                    'model': model.name,
+                    'model_name': model.name,
                     'is_continuation': True
                 }, sequence_counter)
                 
@@ -519,7 +527,9 @@ def _handle_tool_result(data: Dict[str, Any]):
                             'content': full_response,
                             'message_id': None,
                             'chunk_count': chunk_count,
-                            'aborted': True
+                            'aborted': True,
+                            'model': model.name,
+                            'model_name': model.name
                         }, sequence_counter)
                         break
                     if line:
@@ -673,7 +683,9 @@ def _handle_tool_result(data: Dict[str, Any]):
                             'session_id': session_id,
                             'content': full_response,
                             'message_id': ai_msg.id,
-                            'chunk_count': chunk_count
+                            'chunk_count': chunk_count,
+                            'model': model.name,
+                            'model_name': model.name
                         }, sequence_counter)
                     else:
                         # 没有文本响应，可能还有工具调用或其他情况
@@ -681,7 +693,9 @@ def _handle_tool_result(data: Dict[str, Any]):
                             'session_id': session_id,
                             'content': '',
                             'message_id': None,
-                            'chunk_count': chunk_count
+                            'chunk_count': chunk_count,
+                            'model': model.name,
+                            'model_name': model.name
                         }, sequence_counter)
 
                     # 清理上下文

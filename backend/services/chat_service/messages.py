@@ -1,7 +1,7 @@
 """消息保存、历史、合并与会话标题"""
 import json
 import threading
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from app.models.base import db
 from app.models.chat_session import ChatSession
@@ -33,12 +33,17 @@ def save_message(
     session_id: int,
     model_id: int,
     role: str,
-    content: str
+    content: str,
+    model_name: Optional[str] = None
 ) -> ChatMessage:
-    """保存聊天消息到数据库"""
+    """保存聊天消息到数据库（含 model_name 便于展示和历史追溯）"""
+    if model_name is None:
+        model = AIModel.query.get(model_id)
+        model_name = model.name if model else None
     message = ChatMessage(
         session_id=session_id,
         model_id=model_id,
+        model_name=model_name,
         role=role,
         content=content
     )
