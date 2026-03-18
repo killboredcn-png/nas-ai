@@ -27,7 +27,7 @@ export default function ChatWelcome({ activeModel, isChatToolSession, onSuggesti
       <p className="welcome-text">
         当前模型：<strong>{activeModel?.name}</strong>
         {isChatToolSession && (
-          <span className="chat-tool-badge"> · 聊天工具会话（仅查看）</span>
+          <span className="chat-tool-badge"> · 含聊天工具消息，可继续对话</span>
         )}
       </p>
       <div className="connection-status-wrapper">

@@ -106,6 +106,12 @@ def create_app() -> Flask:
                 if 'platform_user_name' not in cm_cols:
                     db.session.execute(text('ALTER TABLE chat_messages ADD COLUMN platform_user_name VARCHAR(128)'))
                     db.session.commit()
+                if 'chat_tool_name' not in cm_cols:
+                    db.session.execute(text('ALTER TABLE chat_messages ADD COLUMN chat_tool_name VARCHAR(100)'))
+                    db.session.commit()
+                if 'model_name' not in cm_cols:
+                    db.session.execute(text('ALTER TABLE chat_messages ADD COLUMN model_name VARCHAR(100)'))
+                    db.session.commit()
             # 迁移：chat_tool_sessions -> chat_sessions（若存在旧表）
             if inspector.has_table('chat_tool_sessions'):
                 from app.models.chat_session import ChatSession

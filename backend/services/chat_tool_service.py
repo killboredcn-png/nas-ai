@@ -79,7 +79,8 @@ def process_message_and_reply(
                 db.session.commit()
 
             # 使用统一会话逻辑：匹配最新会话，跨天且上条消息超过1小时才新建
-            initial_title = (platform_user_name or message_content or '会话')[:10] if (platform_user_name or message_content) else '会话'
+            # 会话标题与网页端一致：优先使用用户消息前 10 字，空则用「会话」
+            initial_title = ((message_content or '').strip()[:10] or '会话') if message_content else '会话'
             session, err = get_or_create_unified_session(
                 model_id=model_id,
                 user_message=message_content,
@@ -94,7 +95,7 @@ def process_message_and_reply(
             if content_to_send == NEW_SESSION_KEYWORD:
                 content_to_send = '（用户开启了新会话）'
 
-            # 保存用户消息
+            # 保存用户消息（含聊天工具名称，供前端展示）
             user_msg = ChatMessage(
                 session_id=session.id,
                 model_id=session.model_id,
@@ -102,8 +103,12 @@ def process_message_and_reply(
                 content=message_content,
                 platform_message_id=platform_message_id,
                 platform_user_name=platform_user_name,
+                chat_tool_name=tool.name if tool else None,
             )
             db.session.add(user_msg)
+            # 更新会话的 chat_tool_id，使 session.to_dict() 能返回 chat_tool_name
+            session.chat_tool_id = tool_id
+            session.source = 'chat_tool'
             db.session.commit()
 
             history = get_conversation_history(session_id=session.id, limit=40)

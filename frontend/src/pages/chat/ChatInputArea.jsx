@@ -3,7 +3,6 @@ import { SendOutlined, EditOutlined, ReloadOutlined, StopOutlined } from '@ant-d
 import ConnectionStatus from '../../components/ConnectionStatus'
 
 export default function ChatInputArea({
-  isChatToolSession,
   inputMessage,
   setInputMessage,
   sending,
@@ -22,7 +21,6 @@ export default function ChatInputArea({
   onCompositionEnd,
 }) {
   const isInputDisabled =
-    isChatToolSession ||
     sending ||
     isStreaming ||
     waitingForResponse ||
@@ -63,7 +61,7 @@ export default function ChatInputArea({
           onKeyDown={onKeyDown}
           onCompositionStart={onCompositionStart}
           onCompositionEnd={onCompositionEnd}
-          placeholder={isChatToolSession ? '此会话来自聊天工具，仅可查看' : '给 NAS AI 发送消息...'}
+          placeholder="给 NAS AI 发送消息..."
           disabled={isInputDisabled}
           rows={1}
         />
