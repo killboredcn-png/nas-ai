@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Modal, Button, Input, message, Tooltip, Switch } from 'antd';
-import { LeftOutlined, RightOutlined, CloseOutlined, SettingOutlined, QuestionCircleOutlined, FileTextOutlined } from '@ant-design/icons';
+import { LeftOutlined, RightOutlined, CloseOutlined, SettingOutlined, QuestionCircleOutlined, FileTextOutlined, AppstoreOutlined, UnorderedListOutlined } from '@ant-design/icons';
 import MarkdownRenderer from '../../components/MarkdownRenderer';
 import './SkillManager.css';
 import { getSkills, skillsAPI, toolsAPI } from '../../api';
@@ -19,6 +19,7 @@ const SKILL_ICONS = {
   plan_task: '/images/skills/plan_task.svg',
   docker: '/images/skills/docker.svg',
   memory: '/images/skills/memory.svg',
+  postgres: '/images/skills/postgres.png',
   certificate: '/images/skills/certificate.svg',
 };
 
@@ -34,6 +35,7 @@ const SkillManager = () => {
   const [docPanelOpen, setDocPanelOpen] = useState(false);
   const [docContent, setDocContent] = useState('');
   const [docLoading, setDocLoading] = useState(false);
+  const [layoutMode, setLayoutMode] = useState('grid'); // 'grid' | 'list'，默认表格/卡片布局
   const contentScrollRef = useRef(null);
 
   const fetchSkills = async () => {
@@ -275,46 +277,120 @@ const SkillManager = () => {
     );
   }
 
+  const renderSkillCard = (skill) => {
+    const hasRequiredConfig = (skill.config_schema?.required?.length || 0) > 0;
+    const isEffectivelyDisabled = !skill.is_active || (hasRequiredConfig && !skill.is_configured);
+    return (
+      <div
+        key={skill.id}
+        className={`book-card ${isEffectivelyDisabled ? 'book-card-disabled' : ''}`}
+        onClick={() => openBook(skill)}
+      >
+        <div className="book-spine"></div>
+        <div className="book-cover">
+          <div className="book-title-row">
+            {SKILL_ICONS[skill.slug] && (
+              <img src={SKILL_ICONS[skill.slug]} alt="" className="book-skill-icon" />
+            )}
+            <h3 className="book-title">{skill.name}</h3>
+          </div>
+          <p className="book-desc">{skill.description}</p>
+          <div className="book-badges">
+            <span
+              className={`book-status-dot ${skill.is_active && skill.is_configured !== false ? 'book-status-dot-active' : 'book-status-dot-inactive'}`}
+              title={hasRequiredConfig && !skill.is_configured ? '未配置参数' : skill.is_active ? '已启用' : '已停用'}
+            />
+            <span className="book-badge">{skill.tools?.length || 0} 个工具</span>
+            {(skill.config_schema?.properties || (skill.slug && knownConfigSchemas[skill.slug])) && skill.is_configured !== false && (
+              <span className="book-badge book-badge-config" title="可配置参数">⚙</span>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderSkillListItem = (skill) => {
+    const hasRequiredConfig = (skill.config_schema?.required?.length || 0) > 0;
+    const isEffectivelyDisabled = !skill.is_active || (hasRequiredConfig && !skill.is_configured);
+    return (
+      <div
+        key={skill.id}
+        className={`skill-list-item ${isEffectivelyDisabled ? 'skill-list-item-disabled' : ''}`}
+        onClick={() => openBook(skill)}
+      >
+        <div className="skill-list-item-icon">
+          {SKILL_ICONS[skill.slug] ? (
+            <img src={SKILL_ICONS[skill.slug]} alt="" />
+          ) : (
+            <span className="skill-list-item-icon-placeholder">?</span>
+          )}
+        </div>
+        <div className="skill-list-item-main">
+          <div className="skill-list-item-title-row">
+            <h3 className="skill-list-item-title">{skill.name}</h3>
+            <span
+              className={`skill-list-item-dot ${skill.is_active && skill.is_configured !== false ? 'skill-list-item-dot-active' : 'skill-list-item-dot-inactive'}`}
+              title={hasRequiredConfig && !skill.is_configured ? '未配置参数' : skill.is_active ? '已启用' : '已停用'}
+            />
+          </div>
+          <p className="skill-list-item-desc">{skill.description}</p>
+          <div className="skill-list-item-badges">
+            <span className="skill-list-item-badge">{skill.tools?.length || 0} 个工具</span>
+            {(skill.config_schema?.properties || (skill.slug && knownConfigSchemas[skill.slug])) && skill.is_configured !== false && (
+              <span className="skill-list-item-badge skill-list-item-badge-config" title="可配置参数">⚙</span>
+            )}
+          </div>
+        </div>
+        <div className="skill-list-item-actions" onClick={(e) => e.stopPropagation()}>
+          <Tooltip title={skill.is_configured === false ? '需要配置参数才能启用该技能' : undefined}>
+            <span>
+              <Switch
+                size="small"
+                checked={skill.is_configured !== false ? skill.is_active : false}
+                disabled={skill.is_configured === false}
+                onChange={(checked) => handleSkillToggle(skill, checked)}
+              />
+            </span>
+          </Tooltip>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="skill-manager-container">
       <div className="skill-manager-header">
-        <h1 className="skill-manager-title">技能管理</h1>
-        <p className="skill-manager-subtitle">点击技能卡片，先看目录再查看各工具详情</p>
+        <div className="skill-manager-header-row">
+          <div>
+            <h1 className="skill-manager-title">技能管理</h1>
+            <p className="skill-manager-subtitle">点击技能卡片，先看目录再查看各工具详情</p>
+          </div>
+          <div className="skill-manager-layout-toggle">
+            <Tooltip title="卡片布局">
+              <Button
+                type={layoutMode === 'grid' ? 'primary' : 'default'}
+                icon={<AppstoreOutlined />}
+                onClick={() => setLayoutMode('grid')}
+                size="middle"
+              />
+            </Tooltip>
+            <Tooltip title="列表布局">
+              <Button
+                type={layoutMode === 'list' ? 'primary' : 'default'}
+                icon={<UnorderedListOutlined />}
+                onClick={() => setLayoutMode('list')}
+                size="middle"
+              />
+            </Tooltip>
+          </div>
+        </div>
       </div>
 
-      <div className="bookshelf">
-        {skills.map((skill) => {
-          const hasRequiredConfig = (skill.config_schema?.required?.length || 0) > 0;
-          const isEffectivelyDisabled = !skill.is_active || (hasRequiredConfig && !skill.is_configured);
-          return (
-            <div
-              key={skill.id}
-              className={`book-card ${isEffectivelyDisabled ? 'book-card-disabled' : ''}`}
-              onClick={() => openBook(skill)}
-            >
-              <div className="book-spine"></div>
-              <div className="book-cover">
-                <div className="book-title-row">
-                  {SKILL_ICONS[skill.slug] && (
-                    <img src={SKILL_ICONS[skill.slug]} alt="" className="book-skill-icon" />
-                  )}
-                  <h3 className="book-title">{skill.name}</h3>
-                </div>
-                <p className="book-desc">{skill.description}</p>
-                <div className="book-badges">
-                  <span
-                    className={`book-status-dot ${skill.is_active && skill.is_configured !== false ? 'book-status-dot-active' : 'book-status-dot-inactive'}`}
-                    title={hasRequiredConfig && !skill.is_configured ? '未配置参数' : skill.is_active ? '已启用' : '已停用'}
-                  />
-                  <span className="book-badge">{skill.tools?.length || 0} 个工具</span>
-                  {(skill.config_schema?.properties || (skill.slug && knownConfigSchemas[skill.slug])) && skill.is_configured !== false && (
-                    <span className="book-badge book-badge-config" title="可配置参数">⚙</span>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })}
+      <div className={layoutMode === 'list' ? 'skill-list' : 'bookshelf'}>
+        {skills.map((skill) =>
+          layoutMode === 'list' ? renderSkillListItem(skill) : renderSkillCard(skill)
+        )}
       </div>
 
       <Modal

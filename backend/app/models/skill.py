@@ -261,10 +261,26 @@ class Skill(db.Model):
                 'sort_order': 8,
             },
             {
+                'name': 'Postgres',
+                'slug': 'postgres',
+                'description': 'Postgres 数据库操作：创建数据库和用户、查询所有数据库/表、执行 SQL、查询表结构',
+                'sort_order': 9,
+                'config_schema': {
+                    'type': 'object',
+                    'properties': {
+                        'database_url': {
+                            'type': 'string',
+                            'description': 'Postgres 连接串 postgresql://user:pass@host:5432/dbname。查询类工具必填；创建数据库/用户时需单独传参'
+                        }
+                    },
+                    'required': ['database_url']
+                }
+            },
+            {
                 'name': '证书',
                 'slug': 'certificate',
                 'description': '阿里云 DV 证书申请与本地证书管理（新增/更新/查询）',
-                'sort_order': 9,
+                'sort_order': 10,
                 'config_schema': {
                     'type': 'object',
                     'properties': {
@@ -391,6 +407,10 @@ class Skill(db.Model):
         if memory_skill:
             for name in ['memory_add', 'memory_update', 'memory_query', 'memory_list_titles', 'memory_delete']:
                 Tool.query.filter_by(name=name).update({'skill_id': memory_skill.id})
+        postgres_skill = cls.query.filter_by(name='Postgres').first()
+        if postgres_skill:
+            for name in ['postgres_create_db_user', 'postgres_list_databases', 'postgres_list_tables', 'postgres_query_sql', 'postgres_describe_table']:
+                Tool.query.filter_by(name=name).update({'skill_id': postgres_skill.id})
         certificate_skill = cls.query.filter_by(name='证书').first()
         if certificate_skill:
             for name in ['certificate_apply_free_cert_aliyun', 'certificate_add', 'certificate_update', 'certificate_list']:
