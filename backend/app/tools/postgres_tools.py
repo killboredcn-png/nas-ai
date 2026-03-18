@@ -1,10 +1,34 @@
 """
 Postgres 数据库操作工具
 """
+from datetime import date, datetime, time
+from decimal import Decimal
 from urllib.parse import urlparse, urlunparse
 from typing import Any, Dict, Optional
 
 from app.tools.base import ToolRegistry
+
+
+def _to_json_safe(val: Any) -> Any:
+    """将 PostgreSQL 返回的类型转为 JSON 可序列化格式（如 datetime、Decimal）"""
+    if val is None:
+        return None
+    if isinstance(val, (datetime, date)):
+        return val.isoformat()
+    if isinstance(val, time):
+        return val.isoformat()
+    if isinstance(val, Decimal):
+        return float(val) if val % 1 else int(val)
+    if isinstance(val, bytes):
+        try:
+            return val.decode('utf-8')
+        except Exception:
+            return val.hex()
+    if isinstance(val, (list, tuple)):
+        return [_to_json_safe(v) for v in val]
+    if isinstance(val, dict):
+        return {k: _to_json_safe(v) for k, v in val.items()}
+    return val
 
 try:
     import psycopg2
@@ -248,7 +272,7 @@ def postgres_query_sql(
         cur.execute(sql_text)
         if cur.description:
             columns = [d[0] for d in cur.description]
-            rows = [list(r) for r in cur.fetchall()]
+            rows = [_to_json_safe(list(r)) for r in cur.fetchall()]
             conn.close()
             return {'columns': columns, 'rows': rows}
         conn.close()
