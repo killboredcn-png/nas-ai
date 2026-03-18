@@ -50,6 +50,12 @@ start_server() {
     echo -e "${GREEN}=== 启动 NAS AI 服务 ===${NC}"
     cd "$PROJECT_ROOT/backend"
 
+    # 启动前先清理所有本项目的 run.py 进程（避免多次启动后孤儿进程堆积）
+    # 仅依赖端口检测会漏掉不监听端口的父进程/崩溃 worker
+    echo -e "${BLUE}清理残留 run.py 进程...${NC}"
+    kill_run_py_by_name
+    sleep 2
+
     # 检查虚拟环境是否存在
     if [ ! -d ".venv" ] && [ ! -d "venv" ]; then
         echo -e "${YELLOW}创建 Python 虚拟环境...${NC}"
