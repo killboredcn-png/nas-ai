@@ -78,7 +78,7 @@ def migrate():
                 continue
             src_table = source_metadata.tables[table_name]
             tgt_table = target_metadata.tables.get(table_name)
-            if not tgt_table:
+            if tgt_table is None:
                 continue
 
             rows = src_conn.execute(src_table.select()).fetchall()
