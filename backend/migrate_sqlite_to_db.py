@@ -12,6 +12,31 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
+def _reset_postgres_sequences(engine, metadata):
+    """重置 PostgreSQL 自增序列，避免迁移后新插入报 duplicate key"""
+    from sqlalchemy import text
+    with engine.connect() as conn:
+        for table in metadata.sorted_tables:
+            pk_cols = [c for c in table.primary_key.columns if c.autoincrement]
+            for col in pk_cols:
+                seq_sql = text("SELECT pg_get_serial_sequence(:tbl, :col)")
+                row = conn.execute(seq_sql, {"tbl": table.name, "col": col.name}).fetchone()
+                if row and row[0]:
+                    seq_name = str(row[0]).replace("'", "''")
+                    tbl = table.name.replace('"', '""')
+                    col_name = col.name.replace('"', '""')
+                    # setval(seq, max_id) 使下次 nextval 返回 max_id+1
+                    reset_sql = text(
+                        f"SELECT setval('{seq_name}', COALESCE((SELECT MAX(\"{col_name}\") FROM \"{tbl}\"), 0))"
+                    )
+                    try:
+                        conn.execute(reset_sql)
+                        conn.commit()
+                        print(f"  已重置序列 {seq_name}")
+                    except Exception as e:
+                        print(f"  [WARN] 重置序列 {seq_name} 失败: {e}")
+
+
 def migrate():
     """从 SQLite 迁移到当前配置的数据库"""
     target_url = os.environ.get('DATABASE_URL', '').strip()
@@ -85,13 +110,28 @@ def migrate():
             if not rows:
                 continue
 
-            # 获取目标表列名
+            # 获取目标表列名及类型（用于 JSON 列转换）
             tgt_columns = [c.name for c in tgt_table.c]
+            tgt_json_cols = {
+                c.name for c in tgt_table.c
+                if type(c.type).__name__ in ('JSON', 'JSONB')
+            }
             count = 0
             for row in rows:
                 row_dict = dict(row._mapping)
-                # 只保留目标表存在的列
-                vals = {k: row_dict[k] for k in tgt_columns if k in row_dict}
+                vals = {}
+                for k in tgt_columns:
+                    if k not in row_dict:
+                        continue
+                    v = row_dict[k]
+                    # SQLite 将 JSON 存为 TEXT，迁移到 PostgreSQL 时需解析为 dict
+                    if k in tgt_json_cols and isinstance(v, str) and v:
+                        try:
+                            import json
+                            v = json.loads(v)
+                        except (ValueError, TypeError):
+                            pass
+                    vals[k] = v
                 try:
                     tgt_conn.execute(tgt_table.insert().values(**vals))
                     count += 1
@@ -100,6 +140,10 @@ def migrate():
             tgt_conn.commit()
             total_rows += count
             print(f"  已迁移 {table_name}: {count} 行")
+
+    # PostgreSQL：迁移后必须重置自增序列，否则新插入会因 id 冲突报 UniqueViolation
+    if 'postgresql' in target_url.lower():
+        _reset_postgres_sequences(target_engine, target_metadata)
 
     print(f"\n✅ 迁移完成，共 {total_rows} 行数据")
 
