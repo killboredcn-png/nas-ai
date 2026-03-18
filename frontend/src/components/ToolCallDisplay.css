@@ -190,6 +190,12 @@
   padding: 16px;
 }
 
+/* 描述和结果在 body 内需占满宽度，与折叠前视觉一致 */
+.tool-call-body .tool-call-description,
+.tool-call-body .tool-call-result-brief {
+  margin: 0 -16px;
+}
+
 .tool-call-status-text {
   font-size: 13px;
   color: var(--text-secondary);

@@ -134,15 +134,24 @@ def update_workspace_file():
     return jsonify({'message': '已保存', 'path': path}), 200
 
 
+def _parse_ai_name_from_soul(content: str) -> str:
+    """从 soul.md 内容中解析 AI 名称（匹配「名称：」后的值）"""
+    if not content or not content.strip():
+        return ''
+    m = re.search(r'(?:\*\*名称[：:]\*\*|名称[：:])\s*([^\n*]+)', content)
+    return (m.group(1).strip() if m else '') or ''
+
+
 # 兼容旧接口：soul 作为 workspace 文件的快捷方式
 @knowledge_bp.route('/knowledge/soul', methods=['GET'])
 @login_required
 def get_soul():
-    """获取 AI 身份配置 (soul.md)"""
+    """获取 AI 身份配置 (soul.md)，含解析出的 ai_name"""
     content = _read_workspace_file('soul.md')
     if content is None:
         return jsonify({'error': '无权访问'}), 403
-    return jsonify({'content': content or '', 'file': 'soul.md'}), 200
+    ai_name = _parse_ai_name_from_soul(content or '')
+    return jsonify({'content': content or '', 'file': 'soul.md', 'ai_name': ai_name}), 200
 
 
 @knowledge_bp.route('/knowledge/soul', methods=['PUT'])
