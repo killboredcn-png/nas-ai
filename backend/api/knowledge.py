@@ -12,7 +12,10 @@ from utils.logger import logger
 from services.memory_service import (
     get_long_term_memories_as_markdown,
     search_long_term_memories_as_markdown,
+    search_long_term_memories,
+    get_long_term_memory,
     add_long_term_memory,
+    update_long_term_memory,
     delete_long_term_memory,
 )
 
@@ -355,6 +358,73 @@ def search_long_term_memories_api():
     except Exception as e:
         logger.error(f"搜索长期记忆失败：{e}")
         return jsonify({'error': f'搜索失败：{str(e)}'}), 500
+
+
+@knowledge_bp.route('/knowledge/long_term_memories/list', methods=['GET'])
+@login_required
+def list_long_term_memories_as_list():
+    """获取长期记忆列表（含搜索），返回结构化数据，用于前端列表展示与编辑"""
+    keyword = request.args.get('keyword', '').strip() or None
+    start_date = request.args.get('start_date', '').strip() or None
+    end_date = request.args.get('end_date', '').strip() or None
+    limit = request.args.get('limit', 50, type=int)
+    limit = min(max(1, limit), 100)
+    try:
+        memories = search_long_term_memories(
+            keyword=keyword,
+            start_date=start_date,
+            end_date=end_date,
+            limit=limit,
+        )
+        return jsonify({'memories': memories}), 200
+    except Exception as e:
+        logger.error(f"获取长期记忆列表失败：{e}")
+        return jsonify({'error': f'获取失败：{str(e)}'}), 500
+
+
+@knowledge_bp.route('/knowledge/long_term_memories/<int:memory_id>', methods=['GET'])
+@login_required
+def get_long_term_memory_api(memory_id: int):
+    """获取单条长期记忆"""
+    try:
+        mem = get_long_term_memory(memory_id)
+        if not mem:
+            return jsonify({'error': '记忆不存在'}), 404
+        return jsonify(mem), 200
+    except Exception as e:
+        logger.error(f"获取长期记忆失败：{e}")
+        return jsonify({'error': f'获取失败：{str(e)}'}), 500
+
+
+@knowledge_bp.route('/knowledge/long_term_memories/<int:memory_id>', methods=['PUT'])
+@login_required
+def update_long_term_memory_api(memory_id: int):
+    """更新长期记忆"""
+    data = request.get_json()
+    if not data:
+        return jsonify({'error': '请求数据不能为空'}), 400
+    content = data.get('content')
+    if content is not None:
+        content = (content or '').strip()
+    title = data.get('title')
+    if title is not None:
+        title = (title or '').strip() or None
+    keywords = data.get('keywords')
+    if isinstance(keywords, list):
+        keywords = [str(k).strip() for k in keywords if k]
+    elif keywords is not None and not isinstance(keywords, list):
+        keywords = None
+    if content is None and title is None and keywords is None:
+        return jsonify({'error': '至少需提供 content、title、keywords 之一进行更新'}), 400
+    try:
+        res = update_long_term_memory(memory_id, content=content, title=title, keywords=keywords)
+        if not res.get('success'):
+            return jsonify({'error': res.get('error', '更新失败')}), 400
+        return jsonify(res), 200
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"更新长期记忆失败：{e}")
+        return jsonify({'error': f'更新失败：{str(e)}'}), 500
 
 
 @knowledge_bp.route('/knowledge/long_term_memories', methods=['POST'])

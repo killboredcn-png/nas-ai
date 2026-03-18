@@ -429,6 +429,27 @@ export const knowledgeAPI = {
     return request(`${API_BASE}/knowledge/long_term_memories/search?${searchParams}`)
   },
 
+  /** 获取长期记忆列表（含搜索），返回结构化数据 */
+  getLongTermMemoriesList: (params) => {
+    const searchParams = new URLSearchParams()
+    if (params?.keyword) searchParams.set('keyword', params.keyword)
+    if (params?.start_date) searchParams.set('start_date', params.start_date)
+    if (params?.end_date) searchParams.set('end_date', params.end_date)
+    searchParams.set('limit', params?.limit ?? 50)
+    return request(`${API_BASE}/knowledge/long_term_memories/list?${searchParams}`)
+  },
+
+  /** 获取单条长期记忆 */
+  getLongTermMemory: (id) =>
+    request(`${API_BASE}/knowledge/long_term_memories/${id}`),
+
+  /** 更新长期记忆 */
+  updateLongTermMemory: (id, data) =>
+    request(`${API_BASE}/knowledge/long_term_memories/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+
   /** 新增长期记忆（含 title 分类） */
   createLongTermMemory: (data) =>
     request(`${API_BASE}/knowledge/long_term_memories`, {
