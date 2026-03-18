@@ -167,7 +167,7 @@ call %VENV_ACTIVATE%
 
 echo Starting on port %SERVER_PORT%...
 echo http://localhost:%SERVER_PORT%
-start /B python run.py <nul > "%SERVER_LOG_CURRENT%" 2>&1
+start /B python nas_ai.py <nul > "%SERVER_LOG_CURRENT%" 2>&1
 
 REM Wait for startup
 set SERVER_PID=

@@ -7,7 +7,7 @@ flask-socketio>=5.3.0
 # Database
 sqlalchemy>=2.0.0
 pymysql>=1.1.0
-psycopg2-binary>=2.9.0  # PostgreSQL 驱动（使用 PG 时需配置 DATABASE_URL）
+psycopg2-binary>=2.9.0  # PostgreSQL driver (set DATABASE_URL when using PG)
 
 # Authentication & Security
 cryptography>=41.0.0
@@ -36,14 +36,14 @@ openai>=1.0.0
 # Feishu/Lark OpenAPI (for long connection)
 lark-oapi>=1.4.0
 
-# 计划任务调度
+# Plan task scheduler
 APScheduler>=3.10.0
 croniter>=2.0.0
 
-# 系统资源监控
+# System resource monitor
 psutil>=5.9.0
 
-# 阿里云证书（仅证书技能使用）
+# Aliyun certificate (for certificate skill only)
 alibabacloud_cas20200407>=1.0.0
 aliyun-python-sdk-alidns>=3.0.0
 

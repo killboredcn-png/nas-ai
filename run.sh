@@ -50,9 +50,9 @@ start_server() {
     echo -e "${GREEN}=== 启动 NAS AI 服务 ===${NC}"
     cd "$PROJECT_ROOT/backend"
 
-    # 启动前先清理所有本项目的 run.py 进程（避免多次启动后孤儿进程堆积）
+    # 启动前先清理所有本项目的 nas_ai.py 进程（避免多次启动后孤儿进程堆积）
     # 仅依赖端口检测会漏掉不监听端口的父进程/崩溃 worker
-    echo -e "${BLUE}清理残留 run.py 进程...${NC}"
+    echo -e "${BLUE}清理残留 nas_ai.py 进程...${NC}"
     kill_run_py_by_name
     sleep 2
 
@@ -108,10 +108,10 @@ start_server() {
             sleep 2
         fi
     fi
-    # 再次确认端口已释放；若仍占用则尝试按进程名清理 run.py
+    # 再次确认端口已释放；若仍占用则尝试按进程名清理 nas_ai.py
     port_pids=$(get_port_pids $SERVER_PORT)
     if [ -n "$port_pids" ]; then
-        echo -e "${YELLOW}端口仍被占用，尝试按进程名清理 run.py...${NC}"
+        echo -e "${YELLOW}端口仍被占用，尝试按进程名清理 nas_ai.py...${NC}"
         kill_run_py_by_name
         sleep 2
         port_pids=$(get_port_pids $SERVER_PORT)
@@ -124,7 +124,7 @@ start_server() {
 
     echo -e "${YELLOW}启动服务（端口：$SERVER_PORT）...${NC}"
 
-    nohup python run.py > "$SERVER_LOG" 2>&1 &
+    nohup python nas_ai.py > "$SERVER_LOG" 2>&1 &
     SERVER_PID=$!
     echo "$SERVER_PID" > "$SERVER_PID_FILE"
 
@@ -188,13 +188,13 @@ kill_process_tree() {
     kill -"$sig" "$pid" 2>/dev/null
 }
 
-# 获取属于本项目的 python run.py 进程 PID（通过 cwd 匹配，避免误杀其他项目）
+# 获取属于本项目的 python nas_ai.py 进程 PID（通过 cwd 匹配，避免误杀其他项目）
 get_run_py_pids() {
     local pids=""
     local backend_dir="$PROJECT_ROOT/backend"
     local real_backend
     real_backend=$(readlink -f "$backend_dir" 2>/dev/null || realpath "$backend_dir" 2>/dev/null || echo "$backend_dir")
-    for pid in $(pgrep -f "python.*run\.py" 2>/dev/null); do
+    for pid in $(pgrep -f "python.*nas_ai\.py" 2>/dev/null); do
         [ -z "$pid" ] && continue
         [ ! -d "/proc/$pid" ] && continue
         local cwd
@@ -209,12 +209,12 @@ get_run_py_pids() {
     echo "$pids" | tr -s ' ' | xargs
 }
 
-# 按进程名终止本项目的 run.py（用于端口检测失败时的兜底清理）
+# 按进程名终止本项目的 nas_ai.py（用于端口检测失败时的兜底清理）
 kill_run_py_by_name() {
     local pids
     pids=$(get_run_py_pids)
     if [ -n "$pids" ]; then
-        echo -e "${YELLOW}检测到残留的 run.py 进程 (PID: $pids)，正在终止...${NC}"
+        echo -e "${YELLOW}检测到残留的 nas_ai.py 进程 (PID: $pids)，正在终止...${NC}"
         for pid in $pids; do
             [ -n "$pid" ] && kill_process_tree "$pid" TERM
         done
@@ -267,7 +267,7 @@ stop_server() {
         echo -e "${GREEN}NAS AI 服务已停止${NC}"
         killed=1
     fi
-    # 3. 兜底：按进程名终止本项目的 run.py（处理孤儿进程或端口检测失败的情况）
+    # 3. 兜底：按进程名终止本项目的 nas_ai.py（处理孤儿进程或端口检测失败的情况）
     kill_run_py_by_name
     if [ $killed -eq 0 ]; then
         echo -e "${YELLOW}NAS AI 服务未运行${NC}"
