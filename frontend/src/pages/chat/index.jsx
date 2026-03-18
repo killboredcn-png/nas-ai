@@ -5,7 +5,7 @@ import './Chat.css'
 import ChatWelcome from './ChatWelcome'
 import ChatMessageList from './ChatMessageList'
 import ChatInputArea from './ChatInputArea'
-import { authAPI, modelsAPI, chatAPI, chatToolsAPI } from '../../api'
+import { authAPI, modelsAPI, chatAPI, chatToolsAPI, knowledgeAPI } from '../../api'
 import { wsService } from '../../utils/websocket'
 
 function Chat() {
@@ -21,6 +21,7 @@ function Chat() {
   const [isComposing, setIsComposing] = useState(false)
   const [userAvatar, setUserAvatar] = useState(null)
   const [refreshing, setRefreshing] = useState(false)
+  const [aiName, setAiName] = useState('')  // 来自 soul.md 的 AI 名称，如「小助理」
 
   // 流式响应状态
   const [isStreaming, setIsStreaming] = useState(false)
@@ -450,14 +451,14 @@ function Chat() {
       if (!active) return
       setActiveModel(active)
 
-      // 优先恢复上次选择的会话（刷新后保持用户选择）
+      // 优先恢复上次选择的会话（刷新后保持用户选择），会话与模型独立
       const lastSessionId = parseInt(localStorage.getItem(LAST_SESSION_KEY), 10)
       if (lastSessionId && !Number.isNaN(lastSessionId)) {
         try {
           const data = await chatAPI.getSessionMessages(lastSessionId)
           const sess = data.session
           const msgs = data.messages || []
-          if (sess && sess.model_id === active.id) {
+          if (sess) {
             if (msgs.length > 0) scrollInstantRef.current = true
             setMessages(msgs)
             setActiveSession({ ...sess, source: sess.source })
@@ -471,16 +472,23 @@ function Chat() {
         }
       }
 
-      const messagesData = await chatAPI.getMessages(active.id)
-      const messages = messagesData.messages || []
-      const sess = messagesData.session
-      if (messages.length > 0) scrollInstantRef.current = true
-      setMessages(messages)
-      if (sess) {
-        setActiveSession({ ...sess, source: sess.source })
-        window.dispatchEvent(new CustomEvent('switchChatModel', {
-          detail: { model: active, session: { ...sess, source: sess.source }, messages }
-        }))
+      // 无上次会话时，加载最新会话（不按模型过滤，会话与模型独立）
+      try {
+        const { sessions } = await chatAPI.getSessions(1, 0)
+        const latest = sessions?.[0]
+        if (latest) {
+          const data = await chatAPI.getSessionMessages(latest.id)
+          const sess = data.session || latest
+          const messages = data.messages || []
+          if (messages.length > 0) scrollInstantRef.current = true
+          setMessages(messages)
+          setActiveSession({ ...sess, source: sess.source })
+          window.dispatchEvent(new CustomEvent('switchChatModel', {
+            detail: { model: active, session: { ...sess, source: sess.source }, messages }
+          }))
+        }
+      } catch {
+        // 无会话时保持空状态
       }
     } catch (err) {
       console.error('获取模型失败:', err)
@@ -523,6 +531,22 @@ function Chat() {
       }
     }
     fetchUserAvatar()
+
+    // 获取 AI 名称（来自 soul.md）
+    const fetchAiName = async () => {
+      try {
+        const data = await knowledgeAPI.getSoul()
+        if (data?.ai_name) setAiName(data.ai_name)
+      } catch (err) {
+        console.error('获取 AI 名称失败:', err)
+      }
+    }
+    fetchAiName()
+
+    const handleSoulUpdated = () => {
+      fetchAiName()
+    }
+    window.addEventListener('soulUpdated', handleSoulUpdated)
 
     const handleUserAvatarUpdated = (event) => {
       const { avatar_url } = event.detail || {}
@@ -571,14 +595,8 @@ function Chat() {
       } catch {}
       if (model) {
         setActiveModel(model)
-      } else if (session?.model_id) {
-        try {
-          const data = await modelsAPI.getAll()
-          const found = data.models?.find(x => x.id === session.model_id)
-          if (found) setActiveModel(found)
-        } catch {}
-      } else if (!session) {
-        // 清空会话时，从 API 拉取当前激活模型
+      } else {
+        // 无 model 时从 API 拉取当前激活模型（会话与模型独立）
         try {
           const { model: active } = await modelsAPI.getActive()
           if (active) setActiveModel(active)
@@ -611,6 +629,7 @@ function Chat() {
       window.removeEventListener('newChat', handleNewChatEvent)
       window.removeEventListener('userAvatarUpdated', handleUserAvatarUpdated)
       window.removeEventListener('modelActivated', handleModelActivated)
+      window.removeEventListener('soulUpdated', handleSoulUpdated)
     }
   }, [fetchActiveModel, location.pathname])
 
@@ -802,9 +821,20 @@ function Chat() {
       } else if (activeSession?.id) {
         const data = await chatAPI.getSessionMessages(activeSession.id)
         setMessages(data.messages || [])
-      } else if (activeModel?.id) {
-        const data = await chatAPI.getMessages(activeModel.id)
-        setMessages(data.messages || [])
+      } else {
+        // 无会话时加载最新会话（不按模型过滤）
+        const { sessions } = await chatAPI.getSessions(1, 0)
+        const latest = sessions?.[0]
+        if (latest) {
+          const data = await chatAPI.getSessionMessages(latest.id)
+          const sess = data.session || latest
+          const merged = { ...sess, source: sess.source }
+          setMessages(data.messages || [])
+          setActiveSession(merged)
+          window.dispatchEvent(new CustomEvent('switchChatModel', {
+            detail: { model: activeModel, session: merged, messages: data.messages || [] }
+          }))
+        }
       }
       message.success('已刷新')
     } catch (err) {
@@ -898,6 +928,7 @@ function Chat() {
           <ChatMessageList
             messages={messages}
             activeModel={activeModel}
+            aiName={aiName}
             userAvatar={userAvatar}
             isChatToolSession={isChatToolSession}
             activeSession={activeSession}

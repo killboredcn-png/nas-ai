@@ -333,9 +333,11 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
         : await chatAPI.getSessionMessages(sessionId)
       const sess = data.session || session
       const messages = data.messages || []
-      let model = models.find(m => m.id === sess.model_id)
-      if (!model && sess.model_id && sess.model_name) {
-        model = { id: sess.model_id, name: sess.model_name }
+      // 会话与模型独立，选中会话时不切换模型，使用当前激活模型
+      let model = activeModel
+      if (!model) {
+        const res = await modelsAPI.getActive()
+        model = res?.model
       }
 
       // 合并会话数据，确保聊天工具会话保留 chat_tool_name 和 source
@@ -345,7 +347,7 @@ function Dashboard({ user, onLogout, onUserUpdate }) {
         chat_tool_name: sess.chat_tool_name ?? session.chat_tool_name,
       }
       setActiveSession(mergedSession)
-      setActiveModel(model)
+      if (model) setActiveModel(model)
 
       navigate('/chat')
 

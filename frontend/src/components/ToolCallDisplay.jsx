@@ -95,7 +95,7 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
 
   return (
     <div className={`tool-call-display tool-call-three-parts ${status}`}>
-      {/* 第一部分：工具名称 */}
+      {/* 第一部分：工具名称（折叠时仅显示此项） */}
       <div className="tool-call-header" onClick={toggleExpand}>
         <div className="tool-call-title">
           <ToolOutlined className="tool-call-icon" />
@@ -113,21 +113,7 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
         </div>
       </div>
 
-      {/* 第二部分：工具描述 */}
-      {description && (
-        <div className="tool-call-description">
-          <span className="tool-call-desc-label">描述：</span>
-          <span className="tool-call-desc-text">{description}</span>
-        </div>
-      )}
-
-      {/* 第三部分：工具结果（简略） */}
-      <div className="tool-call-result-brief">
-        <span className="tool-call-result-label">结果：</span>
-        <span className="tool-call-result-text">{briefResult}</span>
-      </div>
-
-      {/* 折叠详情：参数、完整结果 */}
+      {/* 折叠内容：描述、结果、参数、完整结果 */}
       <Collapse
         bordered={false}
         activeKey={isExpanded ? ['detail'] : []}
@@ -137,6 +123,19 @@ function ToolCallDisplay({ toolName, arguments: args, status = 'calling', result
       >
         <Panel header="" key="detail" className="tool-call-panel">
           <div className="tool-call-body">
+            {/* 工具描述 */}
+            {description && (
+              <div className="tool-call-description">
+                <span className="tool-call-desc-label">描述：</span>
+                <span className="tool-call-desc-text">{description}</span>
+              </div>
+            )}
+            {/* 工具结果（简略） */}
+            <div className="tool-call-result-brief">
+              <span className="tool-call-result-label">结果：</span>
+              <span className="tool-call-result-text">{briefResult}</span>
+            </div>
+            {/* 参数 */}
             <div className="tool-call-section">
               <div className="tool-call-section-title">参数</div>
               <div className="tool-call-args">

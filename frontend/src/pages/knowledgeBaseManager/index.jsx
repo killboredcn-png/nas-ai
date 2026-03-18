@@ -193,6 +193,9 @@ function KnowledgeBaseManager() {
       message.success('已保存')
       setEditingFile(false)
       loadWorkspaceFiles()
+      if (path === 'soul.md') {
+        window.dispatchEvent(new CustomEvent('soulUpdated'))
+      }
     } catch (err) {
       console.error('保存失败:', err)
       message.error(err.message || '保存失败')
