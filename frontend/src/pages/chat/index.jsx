@@ -105,13 +105,14 @@ function Chat() {
         return
       }
 
-      // 创建流式消息
+      // 创建流式消息（含 model_name 便于展示）
       streamingMessageRef.current = {
         id: Date.now(),
         role: 'assistant',
         content: '',
         created_at: new Date().toISOString(),
-        isStreaming: true
+        isStreaming: true,
+        model_name: data.model_name || data.model
       }
       // 暂不添加到消息列表，等待收到 content 后再添加
     }
@@ -219,7 +220,8 @@ function Chat() {
                 content: finalContent,
                 parts: undefined,
                 isStreaming: false,
-                message_id: data.message_id
+                message_id: data.message_id,
+                model_name: data.model_name || data.model || msg.model_name
               }
             }
             if (hasPlaceholder && !hasStreamingMsg && msg.id === 'loading-placeholder') {
@@ -231,7 +233,8 @@ function Chat() {
                 content: placeholderContent,
                 loading: false,
                 isStreaming: false,
-                message_id: data.message_id
+                message_id: data.message_id,
+                model_name: data.model_name || data.model || msg.model_name
               }
             }
             return msg
@@ -435,29 +438,48 @@ function Chat() {
     }
   }
 
+  const LAST_SESSION_KEY = 'nas_ai_last_session_id'
+
   const fetchActiveModel = useCallback(async () => {
     try {
       if (sessionReceivedRef.current) {
         sessionReceivedRef.current = false
         return
       }
-      // 使用 GET /models/active 作为当前模型唯一来源，避免事件同步不稳定
       const { model: active } = await modelsAPI.getActive()
       if (!active) return
       setActiveModel(active)
+
+      // 优先恢复上次选择的会话（刷新后保持用户选择）
+      const lastSessionId = parseInt(localStorage.getItem(LAST_SESSION_KEY), 10)
+      if (lastSessionId && !Number.isNaN(lastSessionId)) {
+        try {
+          const data = await chatAPI.getSessionMessages(lastSessionId)
+          const sess = data.session
+          const msgs = data.messages || []
+          if (sess && sess.model_id === active.id) {
+            if (msgs.length > 0) scrollInstantRef.current = true
+            setMessages(msgs)
+            setActiveSession({ ...sess, source: sess.source })
+            window.dispatchEvent(new CustomEvent('switchChatModel', {
+              detail: { model: active, session: { ...sess, source: sess.source }, messages: msgs }
+            }))
+            return
+          }
+        } catch {
+          localStorage.removeItem(LAST_SESSION_KEY)
+        }
+      }
+
       const messagesData = await chatAPI.getMessages(active.id)
       const messages = messagesData.messages || []
+      const sess = messagesData.session
       if (messages.length > 0) scrollInstantRef.current = true
       setMessages(messages)
-      if (messages.length > 0 && messages[0].session_id) {
-        const sessionId = messages[0].session_id
-        setActiveSession({ id: sessionId, model_id: active.id })
+      if (sess) {
+        setActiveSession({ ...sess, source: sess.source })
         window.dispatchEvent(new CustomEvent('switchChatModel', {
-          detail: {
-            model: active,
-            session: { id: sessionId, model_id: active.id },
-            messages: messages
-          }
+          detail: { model: active, session: { ...sess, source: sess.source }, messages }
         }))
       }
     } catch (err) {
@@ -481,6 +503,7 @@ function Chat() {
       setActiveSession(null)
       setMessages([])
       toolCallsRef.current = {}
+      try { localStorage.removeItem(LAST_SESSION_KEY) } catch {}
       navigate(location.pathname, { replace: true, state: {} })
     }
   }, [location.pathname, location.state, navigate])
@@ -507,14 +530,32 @@ function Chat() {
     }
     window.addEventListener('userAvatarUpdated', handleUserAvatarUpdated)
 
+    // 模型配置页激活模型后，直接更新当前模型显示（避免依赖 Dashboard 中转，解决切换后不刷新的问题）
+    const handleModelActivated = (event) => {
+      const { model } = event.detail || {}
+      if (model) {
+        setActiveModel(model)
+        activeModelRef.current = model
+      }
+    }
+    window.addEventListener('modelActivated', handleModelActivated)
+
     const handleSwitchModel = (event) => {
       const { model, session, messages: newMessages } = event.detail
       if (model && session) sessionReceivedRef.current = true
       setActiveModel(model)
       setActiveSession(session ? { ...session, source: session.source } : null)
-      if ((newMessages ?? []).length > 0) scrollInstantRef.current = true
-      setMessages(newMessages ?? [])
-      // 清空待处理的工具调用，避免会话切换后工具结果发送到错误的会话
+      if (session?.id) {
+        try { localStorage.setItem(LAST_SESSION_KEY, String(session.id)) } catch {}
+      }
+      // 仅切换模型时（同一会话、未传 messages）保留当前消息，实现无缝切换
+      const sameSession = session?.id && activeSessionRef.current?.id === session.id
+      if (sameSession && newMessages === undefined) {
+        // 不更新 messages，保留当前对话
+      } else {
+        if ((newMessages ?? []).length > 0) scrollInstantRef.current = true
+        setMessages(newMessages ?? [])
+      }
       if (Object.keys(toolCallsRef.current).length > 0) {
         toolCallsRef.current = {}
       }
@@ -524,6 +565,10 @@ function Chat() {
       const { session, model } = event.detail || {}
       if (model && session) sessionReceivedRef.current = true
       setActiveSession(session || null)
+      try {
+        if (session?.id) localStorage.setItem(LAST_SESSION_KEY, String(session.id))
+        else localStorage.removeItem(LAST_SESSION_KEY)
+      } catch {}
       if (model) {
         setActiveModel(model)
       } else if (session?.model_id) {
@@ -565,17 +610,37 @@ function Chat() {
       window.removeEventListener('switchChatModel', handleSwitchModel)
       window.removeEventListener('newChat', handleNewChatEvent)
       window.removeEventListener('userAvatarUpdated', handleUserAvatarUpdated)
+      window.removeEventListener('modelActivated', handleModelActivated)
     }
   }, [fetchActiveModel, location.pathname])
 
-  // 当路由变化到聊天页面时，重新获取模型和会话信息，确保历史会话列表同步
+  // 当路由变化到聊天页面时，重新获取激活模型（解决从模型配置页返回后显示不刷新的问题）
   useEffect(() => {
-    if (activeSession) {
-      return
-    }
     if (!location.pathname.includes('/chat')) return
-    fetchActiveModel()
-  }, [location.pathname, activeSession])
+    modelsAPI.getActive().then(({ model }) => {
+      if (model) {
+        setActiveModel(model)
+        activeModelRef.current = model
+      }
+    }).catch(() => {})
+  }, [location.pathname])
+
+  // 页面从其他标签页切回时，重新拉取激活模型（解决多标签页切换模型后本页不刷新的问题）
+  useEffect(() => {
+    if (!location.pathname.includes('/chat')) return
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        modelsAPI.getActive().then(({ model }) => {
+          if (model) {
+            setActiveModel(model)
+            activeModelRef.current = model
+          }
+        }).catch(() => {})
+      }
+    }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }, [location.pathname])
 
   useEffect(() => {
     scrollToBottom()
@@ -659,7 +724,6 @@ function Chat() {
   const isChatToolSession = activeSession?.source === 'chat_tool'
 
   const handleSendMessage = () => {
-    if (isChatToolSession) return
     if (!inputMessage.trim() || !activeModel || sending || isStreaming || waitingForResponse || waitingForAiAfterTool || waitingForContent) return
 
     const userMsg = inputMessage.trim()
@@ -753,7 +817,7 @@ function Chat() {
 
   // 中止 AI 生成
   const handleStopGeneration = () => {
-    if (!activeModel || isChatToolSession) return
+    if (!activeModel) return
     if (!sending && !isStreaming && !waitingForResponse && !waitingForAiAfterTool && !waitingForContent) return
     try {
       wsService.abort()
@@ -765,7 +829,7 @@ function Chat() {
 
   // 处理点击"新对话"按钮：仅清空当前会话，不创建新会话；用户发送首条消息后由后端创建
   const handleNewChatButtonClick = async () => {
-    if (activeSession && messages.length === 0 && !isChatToolSession) {
+    if (activeSession && messages.length === 0) {
       message.info('当前会话暂无内容，请先发送消息或选择其他会话')
       return
     }
@@ -845,7 +909,6 @@ function Chat() {
       </div>
 
       <ChatInputArea
-        isChatToolSession={isChatToolSession}
         inputMessage={inputMessage}
         setInputMessage={setInputMessage}
         sending={sending}

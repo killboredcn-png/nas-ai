@@ -54,23 +54,20 @@ def get_session_messages(session_id: int):
 @chat_bp.route('/chat/session', methods=['POST'])
 @login_required
 def create_session():
-    """创建新的聊天会话"""
+    """创建新的聊天会话（使用当前激活的模型）"""
     data = request.get_json()
     
     if not data:
         return jsonify({'error': '请求数据不能为空'}), 400
     
-    model_id = data.get('model_id')
     title = data.get('title', '')
     
-    if not model_id:
-        return jsonify({'error': '模型 ID 不能为空'}), 400
+    # 从数据库查询当前激活的模型，不使用前端传入的 model_id
+    active_model = AIModel.query.filter_by(is_active=True).first()
+    if not active_model:
+        return jsonify({'error': '请先激活一个 AI 模型'}), 400
     
-    model = AIModel.query.get(model_id)
-    if not model:
-        return jsonify({'error': '模型不存在'}), 404
-    
-    chat_session = ChatSession(model_id=model_id, title=title if title else None)
+    chat_session = ChatSession(model_id=active_model.id, title=title if title else None)
     db.session.add(chat_session)
     db.session.commit()
     

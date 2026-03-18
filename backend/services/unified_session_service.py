@@ -156,7 +156,8 @@ def get_or_create_chat_tool_session(
     if not _should_start_new_session(last_session, user_message, trigger_new_session):
         return last_session, None
 
-    title = ((platform_user_name or '').strip() or '会话')[:10]
+    # 会话标题与网页端一致：优先使用用户消息前 10 字，空则用「会话」
+    title = ((user_message or '').strip()[:10] or '会话') if user_message else '会话'
     session = ChatSession(
         model_id=model_id,
         title=title or '会话',
