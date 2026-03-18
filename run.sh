@@ -380,6 +380,20 @@ reset_soul_rules() {
     echo -e "${GREEN}soul.md 和 rules.md 已重置为默认内容${NC}"
 }
 
+# 修复 PostgreSQL 序列（迁移后 duplicate key 错误时使用）
+fix_pg_sequences() {
+    echo -e "${BLUE}=== 修复 PostgreSQL 自增序列 ===${NC}"
+    echo -e "${YELLOW}适用于：迁移后发送聊天消息报 duplicate key 错误${NC}"
+    cd "$PROJECT_ROOT/backend"
+    if [ -d ".venv" ]; then
+        source .venv/bin/activate
+    else
+        source venv/bin/activate
+    fi
+    python fix_pg_sequences.py
+    cd "$PROJECT_ROOT"
+}
+
 # 数据迁移：SQLite -> 当前配置的数据库（如 PostgreSQL）
 migrate_data() {
     echo -e "${BLUE}=== 数据迁移（SQLite -> 当前配置数据库）===${NC}"
@@ -485,9 +499,10 @@ show_menu() {
     echo -e "${GREEN}5. ${YELLOW}构建前端${NC}"
     echo -e "${GREEN}6. ${YELLOW}系统更新${NC}"
     echo -e "${GREEN}7. ${YELLOW}数据迁移（SQLite -> 当前配置数据库如 PG）${NC}"
-    echo -e "${GREEN}8. ${YELLOW}重置数据库（保留 ai_model、system_context）${NC}"
-    echo -e "${GREEN}9. ${YELLOW}重置 soul 和 rules${NC}"
-    echo -e "${GREEN}10. ${YELLOW}退出${NC}"
+    echo -e "${GREEN}8. ${YELLOW}修复 PostgreSQL 序列（迁移后 duplicate key 错误）${NC}"
+    echo -e "${GREEN}9. ${YELLOW}重置数据库（保留 ai_model、system_context）${NC}"
+    echo -e "${GREEN}10. ${YELLOW}重置 soul 和 rules${NC}"
+    echo -e "${GREEN}11. ${YELLOW}退出${NC}"
     echo -e "${BLUE}=========================================${NC}"
 }
 
@@ -521,6 +536,10 @@ case "$1" in
         migrate_data
         exit 0
         ;;
+    fix-pg-sequences)
+        fix_pg_sequences
+        exit 0
+        ;;
     reset-db)
         reset_db
         exit 0
@@ -534,7 +553,7 @@ case "$1" in
         main() {
             while true; do
                 show_menu
-                echo -e -n "${BLUE}请选择操作 (1-10): ${NC}"
+                echo -e -n "${BLUE}请选择操作 (1-11): ${NC}"
                 read choice
 
                 case $choice in
@@ -560,17 +579,20 @@ case "$1" in
                         migrate_data
                         ;;
                     8)
-                        reset_db
+                        fix_pg_sequences
                         ;;
                     9)
-                        reset_soul_rules
+                        reset_db
                         ;;
                     10)
+                        reset_soul_rules
+                        ;;
+                    11)
                         echo -e "${GREEN}退出项目管理工具${NC}"
                         exit 0
                         ;;
                     *)
-                        echo -e "${RED}无效选择，请输入 1-10 之间的数字${NC}"
+                        echo -e "${RED}无效选择，请输入 1-11 之间的数字${NC}"
                         ;;
                 esac
             done
