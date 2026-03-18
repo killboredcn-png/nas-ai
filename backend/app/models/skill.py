@@ -3,6 +3,7 @@
 技能可包含多个工具，AI 在聊天中通过技能调用工具
 """
 import os
+import re
 from app.models.base import db
 
 # 项目根目录（backend/app/models -> backend -> project_root）
@@ -82,18 +83,29 @@ class Skill(db.Model):
             return v[0] + '***' + v[at:]
         return '****'
 
+    @staticmethod
+    def _mask_database_url_password(url: str) -> str:
+        """将 database_url 中的密码替换为密文占位符，如 postgresql://user:****@host:5432/db"""
+        if not url or not isinstance(url, str):
+            return url or ''
+        # 匹配 postgresql://user:password@ 或 postgresql+psycopg2://user:password@
+        return re.sub(r'(://[^:]+):([^@]+)@', r'\1:****@', url.strip())
+
     def _config_for_api(self) -> dict:
         """返回供 API 使用的 config，敏感字段已脱敏"""
         cfg = dict(self.config or {})
-        if self.slug != 'certificate':
-            return cfg
-        # 移除已废弃的群晖配置（不再使用）
-        for k in list(cfg.keys()):
-            if k.startswith('synology_'):
-                cfg.pop(k, None)
-        for key in self.SENSITIVE_CONFIG_KEYS:
-            if key in cfg and cfg[key]:
-                cfg[key] = self._mask_sensitive_config_value(str(cfg[key]), key)
+        if self.slug == 'certificate':
+            # 移除已废弃的群晖配置（不再使用）
+            for k in list(cfg.keys()):
+                if k.startswith('synology_'):
+                    cfg.pop(k, None)
+            for key in self.SENSITIVE_CONFIG_KEYS:
+                if key in cfg and cfg[key]:
+                    cfg[key] = self._mask_sensitive_config_value(str(cfg[key]), key)
+        elif self.slug == 'postgres':
+            # database_url 中密码脱敏，编辑时显示密文
+            if 'database_url' in cfg and cfg['database_url']:
+                cfg['database_url'] = self._mask_database_url_password(str(cfg['database_url']))
         return cfg
 
     @property
