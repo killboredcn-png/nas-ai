@@ -30,6 +30,20 @@
 
 ---
 
+## 界面预览
+
+### 聊天界面
+
+<img src="./docs/chat1.png" alt="聊天界面" width="400" style="max-width: 100%;">
+<img src="./docs/chat2.png" alt="聊天界面" width="400" style="max-width: 100%;">
+<img src="./docs/chat3.png" alt="聊天界面" width="400" style="max-width: 100%;">
+
+### 技能管理
+
+<img src="./docs/skill.png" alt="技能管理" width="400" style="max-width: 100%;">
+
+---
+
 ## 快速开始
 
 ### 环境要求
