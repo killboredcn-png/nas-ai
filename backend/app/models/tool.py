@@ -935,6 +935,66 @@ class Tool(db.Model):
                     'required': ['table']
                 }
             },
+            {
+                'name': 'web_fetch',
+                'description': '抓取网页内容并提取主要正文。传入 URL 地址，返回清洗后的主要内容。支持自动识别编码、跟随重定向、提取正文内容。',
+                'category': 'web',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'url': {
+                            'type': 'string',
+                            'description': '要抓取的网页 URL 地址，如 https://example.com/article'
+                        },
+                        'timeout': {
+                            'type': 'integer',
+                            'description': '请求超时时间（秒），默认 30',
+                            'default': 30
+                        }
+                    },
+                    'required': ['url']
+                }
+            },
+            {
+                'name': 'web_request',
+                'description': '发送 HTTP 请求获取接口数据。支持 GET/POST 方法，可自定义请求头、查询参数、请求体。适用于调用 REST API、获取 JSON 数据等场景。',
+                'category': 'web',
+                'tool_type': 'general',
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'url': {
+                            'type': 'string',
+                            'description': '请求的 URL 地址'
+                        },
+                        'method': {
+                            'type': 'string',
+                            'description': '请求方法：GET 或 POST，默认 GET',
+                            'enum': ['GET', 'POST'],
+                            'default': 'GET'
+                        },
+                        'headers': {
+                            'type': 'object',
+                            'description': '自定义请求头，如 {"Authorization": "Bearer xxx", "Content-Type": "application/json"}'
+                        },
+                        'params': {
+                            'type': 'object',
+                            'description': 'GET 请求的查询参数，如 {"page": 1, "limit": 10}'
+                        },
+                        'body': {
+                            'type': 'object',
+                            'description': 'POST 请求的请求体（JSON 格式）'
+                        },
+                        'timeout': {
+                            'type': 'integer',
+                            'description': '请求超时时间（秒），默认 30',
+                            'default': 30
+                        }
+                    },
+                    'required': ['url']
+                }
+            },
         ]
 
         # 检查表是否存在

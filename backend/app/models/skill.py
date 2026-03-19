@@ -331,6 +331,12 @@ class Skill(db.Model):
                     'required': ['aliyun_access_key_id', 'aliyun_access_key_secret', 'contact_username', 'contact_phone', 'contact_email']
                 }
             },
+            {
+                'name': '网络',
+                'slug': 'web',
+                'description': '网页抓取：传入 URL 地址，抓取网页内容，解析清洗，并提取主要内容返回',
+                'sort_order': 11,
+            },
         ]
 
         try:
@@ -427,4 +433,8 @@ class Skill(db.Model):
         if certificate_skill:
             for name in ['certificate_apply_free_cert_aliyun', 'certificate_add', 'certificate_update', 'certificate_list']:
                 Tool.query.filter_by(name=name).update({'skill_id': certificate_skill.id})
+        web_skill = cls.query.filter_by(name='网络').first()
+        if web_skill:
+            for name in ['web_fetch', 'web_request']:
+                Tool.query.filter_by(name=name).update({'skill_id': web_skill.id})
         db.session.commit()
