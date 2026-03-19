@@ -47,3 +47,7 @@ psutil>=5.9.0
 alibabacloud_cas20200407>=1.0.0
 aliyun-python-sdk-alidns>=3.0.0
 
+# Web content extraction (for web skill)
+trafilatura>=1.6.0
+curl_cffi>=0.5.0  # Bypass anti-bot protection by impersonating browser TLS fingerprint
+
